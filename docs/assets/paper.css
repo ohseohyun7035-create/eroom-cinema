@@ -1,0 +1,27 @@
+/* 감열지 티켓·영수증 모양 */
+.paper{background:#fff;color:#111;width:340px;max-width:100%;padding:22px 22px 16px;font-family:'Pretendard',sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);position:relative;border-radius:4px}
+.paper::before,.paper::after{content:"";position:absolute;left:0;right:0;height:10px;background:radial-gradient(circle at 6px -2px,transparent 6px,#fff 6.5px) repeat-x;background-size:12px 10px}
+.paper::before{top:-9px;transform:rotate(180deg)}
+.paper::after{bottom:-9px}
+.p-title{text-align:center;font-size:27px;font-weight:900;letter-spacing:-.5px;line-height:1.15}
+.p-sub{text-align:center;font-size:26px;font-weight:800;margin-top:2px}
+.p-sub.sm{font-size:19px;letter-spacing:8px;margin-top:4px}
+.p-addr{text-align:center;font-size:13px;margin-top:2px;color:#333}
+.p-dash{border-top:2px dashed #222;margin:10px 0}
+.p-row{display:grid;grid-template-columns:72px 14px 1fr;font-size:15px;line-height:1.65}
+.p-row b{font-weight:400}
+.p-strong{font-weight:800}
+.p-row2{display:flex;justify-content:space-between;font-size:15px}
+.p-movie{font-size:21px;font-weight:900;margin:4px 0 6px;line-height:1.25}
+.p-total{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;font-size:17px}
+.p-total strong{font-size:27px;font-weight:900}
+.receipt .p-total span{font-size:22px}
+.p-msg{text-align:center;font-size:15px;margin:12px 0 6px;line-height:1.5}
+.p-msg small{font-size:13px;color:#444}
+.p-table{width:100%;border-collapse:collapse;font-size:14px}
+.p-table th,.p-table td{text-align:right;padding:3px 2px;font-weight:500}
+.p-table th{font-weight:800}
+.p-table th:first-child,.p-table td:first-child{text-align:left;width:26px}
+.p-table .l{text-align:left}
+.p-table td:nth-child(4),.p-table th:nth-child(4){text-align:center;width:38px}
+.barcode{display:block;width:100%;height:58px;margin-top:6px}

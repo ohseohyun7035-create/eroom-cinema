@@ -1,0 +1,992 @@
+/* EROOM CINEMA 교사 관리자 페이지 */
+(() => {
+  const E = window.EROOM;
+  const { sb, esc, won, parts, todayKST, kstToISO, addDays, uuid, RATING, posterHTML, SUPABASE_URL, SUPABASE_KEY } = E;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const root = $('#root');
+
+  let ME = null;            // 로그인한 교사
+  let PAGE = 'dash';
+  const D = { teachers: [], students: [], movies: [], screens: [], snacks: [], settings: {} };
+
+  /* ---------------- 공통 UI ---------------- */
+  let tt;
+  function toast(msg, bad = false) {
+    const t = $('#toast');
+    t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : '');
+    clearTimeout(tt); tt = setTimeout(() => t.classList.add('hidden'), 3200);
+  }
+  function openModal(html, wide = false) {
+    const m = $('#modal');
+    m.innerHTML = `<div class="mbox ${wide ? 'wide' : ''}">${html}</div>`;
+    m.classList.remove('hidden');
+    return m.firstElementChild;
+  }
+  function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
+  $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
+  const modalOpen = () => !$('#modal').classList.contains('hidden');
+  function confirmBox(title, text, okLabel = '확인', danger = true) {
+    return new Promise((res) => {
+      const box = openModal(`<h3>${esc(title)}</h3><p style="line-height:1.6">${text}</p>
+        <div class="mfoot"><button class="btn ghost" data-x="no">취소</button><button class="btn ${danger ? 'red' : 'gold'}" data-x="ok">${esc(okLabel)}</button></div>`);
+      box.addEventListener('click', (e) => {
+        const x = e.target.closest('[data-x]'); if (!x) return;
+        closeModal(); res(x.dataset.x === 'ok');
+      });
+    });
+  }
+  const errMsg = (e) => {
+    const m = (e && (e.message || e.error_description || e.error)) || String(e);
+    if (/duplicate key/.test(m)) return '이미 같은 정보가 있어요.';
+    if (/row-level security|permission denied|not allowed/i.test(m)) return '권한이 없어요. 다시 로그인해 주세요.';
+    return m;
+  };
+  async function must(p, okMsg) {
+    const r = await p;
+    if (r.error) { toast(errMsg(r.error), true); throw r.error; }
+    if (okMsg) toast(okMsg);
+    return r.data;
+  }
+  const fmt = (iso) => { const p = parts(iso); return `${p.m}/${p.d} ${p.time}`; };
+  const fmtFull = (iso) => parts(iso).full;
+  const EMOJIS = ['🙂', '😀', '😎', '🐻', '🐰', '🐱', '🐶', '🦊', '🐼', '🐯', '🦁', '🐸', '🐧', '🐥', '🦄', '🐬', '🦖', '🚀', '⚽', '🌟', '🌈', '🍀', '🍓', '🎈'];
+  const SNACK_EMOJI = ['🍿', '🥤', '🧃', '🎁', '🌭', '🍫', '🍪', '🧋', '🍦', '🥨', '🍬', '🧸'];
+  const CAT = { set: '세트', popcorn: '팝콘', drink: '음료' };
+
+  /* ---------------- 이미지 업로드 (자동 축소) ---------------- */
+  async function uploadImage(file, folder) {
+    const img = await new Promise((res, rej) => {
+      const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file);
+    });
+    const max = 900;
+    const scale = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.86));
+    const path = `${folder}/${uuid()}.jpg`;
+    const { error } = await sb.storage.from('media').upload(path, blob, { contentType: 'image/jpeg' });
+    if (error) throw error;
+    return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+  }
+
+  /* ---------------- 로그인 ---------------- */
+  const emailOf = (u) => `${u.trim().toLowerCase()}@eroom-cinema.app`;
+  async function callAdmin(body) {
+    const { data: s } = await sb.auth.getSession();
+    const token = s.session ? s.session.access_token : SUPABASE_KEY;
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/teacher-admin`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    return res.json();
+  }
+
+  async function boot() {
+    root.innerHTML = '<div class="login"><div class="login-box">불러오는 중…</div></div>';
+    const { data } = await sb.auth.getSession();
+    if (data.session) {
+      const { data: t } = await sb.from('teachers').select('*').eq('id', data.session.user.id).maybeSingle();
+      if (t) { ME = t; return startApp(); }
+      await sb.auth.signOut();
+    }
+    let st = { needs_setup: false };
+    try { st = await callAdmin({ action: 'status' }); } catch (e) {}
+    if (st.needs_setup) renderSetup(); else renderLogin();
+  }
+
+  function renderLogin() {
+    root.innerHTML = `<div class="login"><form class="login-box" id="lf">
+      <div class="brand"><div class="mk">E</div><div><b>EROOM CINEMA</b><small>교사 관리자 로그인</small></div></div>
+      <div class="field"><label>아이디</label><input type="text" id="lu" autocomplete="username" autocapitalize="off" placeholder="예: teacher1" required></div>
+      <div class="field"><label>비밀번호</label><input type="password" id="lp" autocomplete="current-password" required></div>
+      <div class="err" id="le"></div>
+      <button class="btn gold full" type="submit">로그인</button>
+      <p class="small muted" style="text-align:center;margin-top:16px"><a href="../">← 학생 키오스크로 돌아가기</a></p>
+    </form></div>`;
+    $('#lf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('#le').textContent = '';
+      const { data, error } = await sb.auth.signInWithPassword({ email: emailOf($('#lu').value), password: $('#lp').value });
+      if (error) { $('#le').textContent = '아이디 또는 비밀번호가 맞지 않아요.'; return; }
+      const { data: t } = await sb.from('teachers').select('*').eq('id', data.user.id).maybeSingle();
+      if (!t) { await sb.auth.signOut(); $('#le').textContent = '교사 계정이 아니에요.'; return; }
+      ME = t; startApp();
+    });
+  }
+
+  function renderSetup() {
+    const rows = [1, 2, 3].map((i) => `<div class="card" style="margin-bottom:10px"><h2>교사 ${i}${i === 1 ? ' <span class="badge b-wait">관리자</span>' : ''}</h2>
+      <div class="two"><div class="field"><label>아이디 (영문 소문자·숫자)</label><input type="text" name="u${i}" value="teacher${i}" autocapitalize="off" ${i === 1 ? 'required' : ''}></div>
+      <div class="field"><label>화면에 보일 이름</label><input type="text" name="n${i}" value="교사 ${i}"></div></div>
+      <div class="field"><label>비밀번호 (6자 이상)</label><input type="password" name="p${i}" autocomplete="new-password" ${i === 1 ? 'required' : ''}></div></div>`).join('');
+    root.innerHTML = `<div class="login"><form class="login-box wide" id="sf">
+      <div class="brand"><div class="mk">E</div><div><b>EROOM CINEMA 처음 설정</b><small>선생님 3명의 계정을 만들어요. 이 화면은 처음 한 번만 나와요.</small></div></div>
+      ${rows}
+      <p class="small muted">교사 1은 구글 드라이브 설정과 계정 관리를 할 수 있는 관리자가 돼요. 비밀번호를 비워 둔 교사는 나중에 ‘계정 관리’에서 추가할 수 있어요.</p>
+      <div class="err" id="se"></div>
+      <button class="btn gold full" type="submit">계정 만들기</button></form></div>`;
+    $('#sf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const teachers = [1, 2, 3].map((i) => ({ username: String(f.get('u' + i) || '').trim().toLowerCase(), display_name: String(f.get('n' + i) || '').trim(), password: String(f.get('p' + i) || '') }))
+        .filter((t, i) => i === 0 || t.password);
+      for (const t of teachers) {
+        if (!/^[a-z0-9_]{3,20}$/.test(t.username)) return ($('#se').textContent = `아이디 ‘${t.username}’는 영문 소문자·숫자 3~20자로 써 주세요.`);
+        if (t.password.length < 6) return ($('#se').textContent = `${t.username}의 비밀번호를 6자 이상으로 해 주세요.`);
+      }
+      if (new Set(teachers.map((t) => t.username)).size !== teachers.length) return ($('#se').textContent = '아이디가 겹쳐요.');
+      $('#se').textContent = '만드는 중…';
+      const r = await callAdmin({ action: 'setup', teachers });
+      if (!r.ok) return ($('#se').textContent = '만들지 못했어요: ' + (r.error || ''));
+      toast('계정을 만들었어요. 교사 1 계정으로 로그인해 주세요.');
+      renderLogin();
+      $('#lu').value = teachers[0].username;
+    });
+  }
+
+  /* ---------------- 메인 화면 ---------------- */
+  const MENU = [
+    ['dash', '📊', '대시보드'], ['movies', '🎬', '영화 관리'], ['shows', '🕒', '상영관 및 상영 시간'], ['seats', '💺', '좌석 관리'],
+    ['students', '🧒', '학생 관리'], ['cards', '💳', '멤버십 카드 관리'], ['snacks', '🍿', '스낵 관리'], ['history', '🧾', '예매 및 결제 내역'],
+    ['receipts', '📄', '영수증 발급 내역'], ['drive', '☁️', '구글 드라이브 설정', true], ['accounts', '👥', '계정 관리'],
+  ];
+
+  async function loadBase() {
+    const [t, s, m, sc, sn, set] = await Promise.all([
+      sb.from('teachers').select('*').order('created_at'),
+      sb.from('students').select('*').order('sort').order('name'),
+      sb.from('movies').select('*').order('sort').order('created_at'),
+      sb.from('screens').select('*').order('sort').order('name'),
+      sb.from('snacks').select('*').order('category').order('sort').order('created_at'),
+      E.loadSettings(),
+    ]);
+    D.teachers = t.data || []; D.students = s.data || []; D.movies = m.data || []; D.screens = sc.data || []; D.snacks = sn.data || []; D.settings = set;
+    const me = D.teachers.find((x) => x.id === ME.id); if (me) ME = me;
+  }
+  const tName = (id) => (D.teachers.find((t) => t.id === id) || {}).display_name || '미지정';
+  const sName = (id) => (D.students.find((t) => t.id === id) || {}).name || '-';
+
+  async function startApp() {
+    await loadBase();
+    const h = location.hash.replace('#', '');
+    if (MENU.find((m) => m[0] === h)) PAGE = h;
+    root.innerHTML = `<div class="layout"><aside class="side">
+      <div class="brand"><div class="mk">E</div><div><b>EROOM CINEMA</b><small>교사 관리자</small></div></div>
+      ${MENU.map(([k, i, l, adm]) => `<button class="nav" data-nav="${k}"><span class="ni">${i}</span>${l}${adm ? '<span class="lock">관리자</span>' : ''}</button>`).join('')}
+      <div class="side-foot"><div class="me">👩‍🏫 ${esc(ME.display_name)} ${ME.is_admin ? '<span class="badge b-wait">관리자</span>' : ''}</div>
+        <a href="../" target="_blank" style="color:#c9d2ea">🖥️ 학생 키오스크 열기</a>
+        <button class="btn ghost sm" data-act="logout">로그아웃</button></div>
+    </aside><main class="content"><div class="mobile-me"><span>👩‍🏫 ${esc(ME.display_name)}</span><span><a href="../" target="_blank">키오스크</a> · <a href="#" data-act="logout">로그아웃</a></span></div><div id="page"></div></main></div>`;
+    if (!startApp.bound) {
+      startApp.bound = true;
+      root.addEventListener('click', async (e) => {
+        const n = e.target.closest('[data-nav]');
+        if (n) { PAGE = n.dataset.nav; location.hash = PAGE; show(); return; }
+        if (e.target.closest('[data-act="logout"]')) { e.preventDefault(); await sb.auth.signOut(); location.reload(); }
+      });
+      window.addEventListener('hashchange', () => {
+        const h = location.hash.replace('#', '');
+        if (h !== PAGE && MENU.find((m) => m[0] === h)) { PAGE = h; closeModal(); show(); }
+      });
+      subscribe();
+    }
+    show();
+  }
+
+  async function show() {
+    $$('.nav').forEach((n) => n.classList.toggle('on', n.dataset.nav === PAGE));
+    const el = $('#page');
+    try { await PAGES[PAGE](el); }
+    catch (e) { console.error(e); el.innerHTML = `<div class="card">⚠️ 불러오지 못했어요: ${esc(errMsg(e))} <button class="btn sm" onclick="location.reload()">새로고침</button></div>`; }
+  }
+
+  // 다른 선생님이 바꾼 내용도 바로 반영
+  let liveT;
+  function subscribe() {
+    sb.channel('admin-live').on('postgres_changes', { event: '*', schema: 'public', table: 'live_updates' }, (p) => {
+      const ch = p.new && p.new.channel;
+      if (!ch) return;
+      clearTimeout(liveT);
+      liveT = setTimeout(async () => {
+        if (ch === 'catalog') await loadBase();
+        if (modalOpen() || busyEditing) return;
+        if (ch === 'catalog' || ch === 'admin' || (ch.startsWith('showtime:') && PAGE === 'seats')) refreshPage();
+      }, 600);
+    }).subscribe();
+  }
+  let busyEditing = false;
+  const refreshers = {};
+  function refreshPage() { if (refreshers[PAGE]) refreshers[PAGE](); else show(); }
+
+  const head = (title, desc, actions = '') => `<div class="page-h"><div><h1>${title}</h1>${desc ? `<p>${desc}</p>` : ''}</div><div class="row">${actions}</div></div>`;
+  const avatarOpts = (cur) => `<div class="emoji-pick">${EMOJIS.map((e) => `<button type="button" data-emo="${e}" class="${e === cur ? 'on' : ''}">${e}</button>`).join('')}</div>`;
+  const bindEmoji = (box, input) => box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-emo]'); if (!b) return;
+    $$('[data-emo]', b.parentElement).forEach((x) => x.classList.remove('on')); b.classList.add('on'); $(input, box).value = b.dataset.emo;
+  });
+
+  /* ================= 페이지 ================= */
+  const PAGES = {};
+
+  /* ---------- 1. 대시보드 ---------- */
+  PAGES.dash = async (el) => {
+    const today = todayKST();
+    const from = kstToISO(today, '00:00'), to = kstToISO(addDays(today, 1), '00:00');
+    const [sh, bc, sc, rb, rr] = await Promise.all([
+      sb.from('showtimes').select('*').gte('starts_at', from).lt('starts_at', to).order('starts_at'),
+      sb.from('bookings').select('id', { count: 'exact', head: true }).eq('status', 'paid'),
+      sb.from('snack_orders').select('id', { count: 'exact', head: true }).gte('created_at', from).lt('created_at', to),
+      sb.from('bookings').select('*').order('created_at', { ascending: false }).limit(6),
+      sb.from('receipts').select('*').order('created_at', { ascending: false }).limit(6),
+    ]);
+    const mv = (id) => D.movies.find((m) => m.id === id) || {};
+    const scn = (id) => (D.screens.find((m) => m.id === id) || {}).name || '';
+    el.innerHTML = head(`안녕하세요, ${esc(ME.display_name)} 선생님 👋`, `오늘은 ${today} 이에요. 모든 선생님이 같은 정보를 함께 보고 있어요.`, '<a class="btn gold" href="../" target="_blank">🖥️ 학생 키오스크 열기</a>') + `
+      <div class="grid g4" style="margin-bottom:16px">
+        <div class="stat"><span class="si">🎬</span><div class="sl">등록된 영화</div><div class="sv">${D.movies.length}</div><div class="small muted">상영 중 ${D.movies.filter((m) => m.is_showing).length}편</div></div>
+        <div class="stat"><span class="si">🕒</span><div class="sl">오늘 상영</div><div class="sv">${(sh.data || []).length}</div><div class="small muted">회</div></div>
+        <div class="stat"><span class="si">🎟️</span><div class="sl">전체 예매</div><div class="sv">${bc.count ?? 0}</div><div class="small muted">건 (취소 제외)</div></div>
+        <div class="stat"><span class="si">🍿</span><div class="sl">오늘 스낵 구매</div><div class="sv">${sc.count ?? 0}</div><div class="small muted">건</div></div>
+      </div>
+      <div class="grid g2">
+        <div class="card"><h2>🕒 오늘의 상영 일정</h2>${(sh.data || []).length ? `<table class="t"><tr><th>시간</th><th>영화</th><th>상영관</th><th>상태</th></tr>${sh.data.map((s) => `<tr><td><b>${parts(s.starts_at).time}</b></td><td>${esc(mv(s.movie_id).title || '')}</td><td>${esc(scn(s.screen_id))}</td><td>${!s.active ? '<span class="badge b-off">닫힘</span>' : new Date(s.starts_at) < new Date() ? '<span class="badge b-off">종료</span>' : '<span class="badge b-ok">예매 가능</span>'}</td></tr>`).join('')}</table>` : '<div class="empty-s">오늘 상영 일정이 없어요. ‘상영관 및 상영 시간’에서 추가해 주세요.</div>'}</div>
+        <div class="card"><h2>🎟️ 최근 예매</h2>${(rb.data || []).length ? `<table class="t"><tr><th>시각</th><th>학생</th><th>영화</th><th>좌석</th><th>금액</th></tr>${rb.data.map((b) => `<tr><td>${fmt(b.created_at)}</td><td>${esc(b.student_name)}</td><td>${esc(b.movie_title)}</td><td>${esc(b.seats.join(', '))}</td><td>${b.status === 'cancelled' ? '<span class="badge b-off">취소</span>' : won(b.total) + '원'}</td></tr>`).join('')}</table>` : '<div class="empty-s">아직 예매가 없어요.</div>'}</div>
+      </div>
+      <div class="card"><h2>📄 최근 영수증 발급</h2>${receiptTable(rr.data || [], false)}</div>`;
+  };
+
+  /* ---------- 2. 영화 관리 ---------- */
+  PAGES.movies = async (el) => {
+    el.innerHTML = head('🎬 영화 관리', '포스터, 제목, 소개, 관람 등급, 가격을 등록해요. ‘상영 안 함’으로 두면 학생 화면에 보이지 않아요.', '<button class="btn gold" data-a="add">＋ 영화 등록</button>') +
+      (D.movies.length ? `<div class="items">${D.movies.map((m) => {
+        const r = RATING[m.rating] || RATING.ALL;
+        return `<div class="item ${m.is_showing ? '' : 'off'}"><div class="poster">${posterHTML(m)}<span class="rate" style="background:${r.color}">${r.label}</span></div>
+          <div class="ib"><div class="in">${esc(m.title)}</div><div class="small muted">${won(m.price)}원 · ${m.running_min ? m.running_min + '분' : ''}</div>
+          <div>${m.is_showing ? '<span class="badge b-ok">상영 중</span>' : '<span class="badge b-off">상영 안 함</span>'}</div>
+          <div class="ia"><button class="btn ghost sm" data-a="edit" data-id="${m.id}">수정</button><button class="btn ghost sm" data-a="toggle" data-id="${m.id}">${m.is_showing ? '숨기기' : '상영하기'}</button><button class="btn red sm" data-a="del" data-id="${m.id}">삭제</button></div></div></div>`;
+      }).join('')}</div>` : '<div class="card empty-s">등록된 영화가 없어요.</div>');
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const m = D.movies.find((x) => x.id === b.dataset.id);
+      if (b.dataset.a === 'add') movieForm();
+      if (b.dataset.a === 'edit') movieForm(m);
+      if (b.dataset.a === 'toggle') { await must(sb.from('movies').update({ is_showing: !m.is_showing }).eq('id', m.id), '바꿨어요.'); await loadBase(); show(); }
+      if (b.dataset.a === 'del') {
+        if (!(await confirmBox('영화 삭제', `‘${esc(m.title)}’을(를) 삭제할까요?<br>이 영화의 상영 시간도 함께 지워져요. 지난 예매 기록은 남아요.`, '삭제'))) return;
+        await must(sb.from('movies').delete().eq('id', m.id), '삭제했어요.'); await loadBase(); show();
+      }
+    };
+  };
+  function movieForm(m = {}) {
+    const box = openModal(`<h3>${m.id ? '영화 수정' : '영화 등록'}</h3><form id="mf">
+      <div class="field"><label>포스터 사진</label><div class="img-pick"><div class="img-prev tall" id="pv">${m.poster_url ? `<img src="${esc(m.poster_url)}">` : '🎬'}</div>
+        <div><input type="file" accept="image/*" id="pf"><div class="hint">세로 포스터(2:3)가 가장 잘 보여요. 사진이 없으면 제목 카드로 보여요.</div>
+        ${m.poster_url ? '<label class="check small"><input type="checkbox" id="pdel"> 포스터 지우기</label>' : ''}</div></div></div>
+      <div class="field"><label>영화 제목</label><input type="text" name="title" value="${esc(m.title || '')}" required maxlength="40"></div>
+      <div class="field"><label>영화 소개</label><textarea name="description" maxlength="300">${esc(m.description || '')}</textarea></div>
+      <div class="two"><div class="field"><label>관람 등급</label><select name="rating">${Object.entries(RATING).map(([k, r]) => `<option value="${k}" ${String(m.rating || 'ALL') === k ? 'selected' : ''}>${r.text}</option>`).join('')}</select></div>
+        <div class="field"><label>영화 가격 (1명)</label><input type="number" name="price" min="0" step="500" value="${m.price ?? 12000}" required></div></div>
+      <div class="two"><div class="field"><label>상영 시간(분)</label><input type="number" name="running_min" min="0" value="${m.running_min ?? ''}"></div>
+        <div class="field"><label>포스터 대신 보일 색</label><input type="color" name="poster_color" value="${m.poster_color || '#2b4c7e'}" style="height:46px;width:100%"></div></div>
+      <div class="two"><label class="check"><input type="checkbox" name="is_showing" ${m.is_showing !== false ? 'checked' : ''}> 학생 화면에 보이기(상영 중)</label>
+        <div class="field"><label>보이는 순서 (작을수록 앞)</label><input type="number" name="sort" value="${m.sort ?? 0}"></div></div>
+      <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit" id="msave">저장</button></div></form>`);
+    $('[data-x]', box).onclick = closeModal;
+    $('#pf', box).onchange = (e) => { const f = e.target.files[0]; if (f) $('#pv', box).innerHTML = `<img src="${URL.createObjectURL(f)}">`; };
+    $('#mf', box).onsubmit = async (e) => {
+      e.preventDefault();
+      $('#msave').disabled = true;
+      const f = new FormData(e.target);
+      const row = { title: f.get('title').trim(), description: f.get('description').trim(), rating: f.get('rating'), price: Number(f.get('price')) || 0,
+        running_min: f.get('running_min') ? Number(f.get('running_min')) : null, poster_color: f.get('poster_color'), is_showing: !!f.get('is_showing'), sort: Number(f.get('sort')) || 0 };
+      try {
+        const file = $('#pf', box).files[0];
+        if (file) row.poster_url = await uploadImage(file, 'posters');
+        else if ($('#pdel', box) && $('#pdel', box).checked) row.poster_url = null;
+        if (m.id) await must(sb.from('movies').update(row).eq('id', m.id), '저장했어요.');
+        else await must(sb.from('movies').insert(row), '영화를 등록했어요.');
+        closeModal(); await loadBase(); show();
+      } catch (er) { $('#msave').disabled = false; toast(errMsg(er), true); }
+    };
+  }
+
+  /* ---------- 3. 상영관 및 상영 시간 ---------- */
+  let showDate = null;
+  PAGES.shows = async (el) => {
+    showDate = showDate || todayKST();
+    const from = kstToISO(showDate, '00:00'), to = kstToISO(addDays(showDate, 1), '00:00');
+    const { data: list } = await sb.from('showtimes').select('*').gte('starts_at', from).lt('starts_at', to).order('starts_at');
+    const { data: bcount } = await sb.from('bookings').select('showtime_id').eq('status', 'paid').in('showtime_id', (list || []).map((s) => s.id).concat(['00000000-0000-0000-0000-000000000000']));
+    const cnt = {}; (bcount || []).forEach((b) => (cnt[b.showtime_id] = (cnt[b.showtime_id] || 0) + 1));
+    const mv = (id) => (D.movies.find((m) => m.id === id) || {}).title || '(삭제된 영화)';
+    el.innerHTML = head('🕒 상영관 및 상영 시간', '상영관을 만들고, 영화별·상영관별로 날짜와 시간을 정해요.') + `
+      <div class="card"><h2>🚪 상영관 <button class="btn gold sm" data-a="addScreen" style="margin-left:auto">＋ 상영관 추가</button></h2>
+        ${D.screens.length ? `<table class="t"><tr><th>이름</th><th>좌석</th><th>순서</th><th></th></tr>${D.screens.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${s.rows}열 × ${s.cols}석 = ${s.rows * s.cols}석</td><td>${s.sort}</td>
+          <td class="row end"><button class="btn ghost sm" data-a="editScreen" data-id="${s.id}">수정</button><button class="btn red sm" data-a="delScreen" data-id="${s.id}">삭제</button></td></tr>`).join('')}</table>` : '<div class="empty-s">상영관이 없어요.</div>'}
+      </div>
+      <div class="card"><h2>🗓️ 상영 시간표 <button class="btn gold sm" data-a="addShow" style="margin-left:auto">＋ 상영 시간 추가</button></h2>
+        <div class="row" style="margin-bottom:12px"><button class="btn ghost sm" data-a="prev">◀</button><input type="date" id="sd" value="${showDate}" style="width:auto"><button class="btn ghost sm" data-a="next">▶</button><button class="btn ghost sm" data-a="today">오늘</button></div>
+        ${(list || []).length ? `<table class="t"><tr><th>시간</th><th>영화</th><th>상영관</th><th>예매</th><th>상태</th><th></th></tr>${list.map((s) => {
+          const ended = new Date(s.starts_at) <= new Date();
+          return `<tr><td><b style="font-size:17px">${parts(s.starts_at).time}</b></td><td>${esc(mv(s.movie_id))}</td><td>${esc((D.screens.find((x) => x.id === s.screen_id) || {}).name || '')}</td><td>${cnt[s.id] || 0}건</td>
+          <td>${!s.active ? '<span class="badge b-off">비활성</span>' : ended ? '<span class="badge b-off">상영 종료</span>' : '<span class="badge b-ok">예매 가능</span>'}</td>
+          <td class="row end"><button class="btn ghost sm" data-a="editShow" data-id="${s.id}">시간 수정</button><button class="btn ghost sm" data-a="toggleShow" data-id="${s.id}" data-v="${s.active}">${s.active ? '닫기' : '열기'}</button><button class="btn red sm" data-a="delShow" data-id="${s.id}" data-c="${cnt[s.id] || 0}">삭제</button></td></tr>`;
+        }).join('')}</table>` : '<div class="empty-s">이 날은 상영 시간이 없어요.</div>'}
+        <p class="small muted">상영 시작 시각이 지나면 학생은 그 시간을 고를 수 없어요. ‘닫기’를 누르면 시작 전이어도 고를 수 없어요.</p></div>`;
+    $('#sd').onchange = (e) => { showDate = e.target.value || todayKST(); show(); };
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const a = b.dataset.a, id = b.dataset.id;
+      if (a === 'prev') { showDate = addDays(showDate, -1); show(); }
+      if (a === 'next') { showDate = addDays(showDate, 1); show(); }
+      if (a === 'today') { showDate = todayKST(); show(); }
+      if (a === 'addScreen' || a === 'editScreen') screenForm(D.screens.find((s) => s.id === id));
+      if (a === 'delScreen') {
+        const s = D.screens.find((x) => x.id === id);
+        if (!(await confirmBox('상영관 삭제', `‘${esc(s.name)}’을(를) 삭제할까요?<br>이 상영관의 상영 시간과 좌석 설정이 모두 지워져요.`, '삭제'))) return;
+        await must(sb.from('screens').delete().eq('id', id), '삭제했어요.'); await loadBase(); show();
+      }
+      if (a === 'addShow') showForm();
+      if (a === 'editShow') {
+        const { data: s } = await sb.from('showtimes').select('*').eq('id', id).single();
+        const p = parts(s.starts_at);
+        const box = openModal(`<h3>상영 시간 수정</h3><div class="two"><div class="field"><label>날짜</label><input type="date" id="ed" value="${p.date}"></div><div class="field"><label>시간</label><input type="time" id="et" value="${p.time}"></div></div>
+          <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="es">저장</button></div>`);
+        $('[data-x]', box).onclick = closeModal;
+        $('#es', box).onclick = async () => { await must(sb.from('showtimes').update({ starts_at: kstToISO($('#ed').value, $('#et').value) }).eq('id', id), '바꿨어요.'); closeModal(); show(); };
+      }
+      if (a === 'toggleShow') { await must(sb.from('showtimes').update({ active: b.dataset.v !== 'true' }).eq('id', id), '바꿨어요.'); show(); }
+      if (a === 'delShow') {
+        const c = Number(b.dataset.c);
+        if (!(await confirmBox('상영 시간 삭제', c ? `이 시간에 예매가 ${c}건 있어요. 삭제하면 좌석이 모두 풀려요(예매 기록은 남아요). 삭제할까요?` : '이 상영 시간을 삭제할까요?', '삭제'))) return;
+        await must(sb.from('showtimes').delete().eq('id', id), '삭제했어요.'); show();
+      }
+    };
+  };
+  function screenForm(s = {}) {
+    const box = openModal(`<h3>${s.id ? '상영관 수정' : '상영관 추가'}</h3>
+      <div class="field"><label>상영관 이름</label><input type="text" id="sn" value="${esc(s.name || `${D.screens.length + 1}관`)}"></div>
+      <div class="two"><div class="field"><label>열 수 (A~)</label><input type="number" id="sr" min="1" max="15" value="${s.rows || 10}"></div>
+      <div class="field"><label>한 열의 좌석 수</label><input type="number" id="sc" min="1" max="20" value="${s.cols || 12}"></div></div>
+      <div class="field"><label>보이는 순서</label><input type="number" id="so" value="${s.sort ?? D.screens.length + 1}"></div>
+      <p class="small muted">기본은 A~J열, 1~12번 (120석)이에요.</p>
+      <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="ss">저장</button></div>`);
+    $('[data-x]', box).onclick = closeModal;
+    $('#ss', box).onclick = async () => {
+      const row = { name: $('#sn').value.trim() || '상영관', rows: Math.min(15, Math.max(1, Number($('#sr').value) || 10)), cols: Math.min(20, Math.max(1, Number($('#sc').value) || 12)), sort: Number($('#so').value) || 0 };
+      if (s.id) await must(sb.from('screens').update(row).eq('id', s.id), '저장했어요.');
+      else await must(sb.from('screens').insert(row), '상영관을 추가했어요.');
+      closeModal(); await loadBase(); show();
+    };
+  }
+  function showForm() {
+    if (!D.movies.length || !D.screens.length) return toast('먼저 영화와 상영관을 등록해 주세요.', true);
+    const presets = ['09:00', '10:00', '11:30', '13:00', '14:30', '16:00'];
+    const box = openModal(`<h3>상영 시간 추가</h3>
+      <div class="two"><div class="field"><label>영화</label><select id="am">${D.movies.map((m) => `<option value="${m.id}">${esc(m.title)}${m.is_showing ? '' : ' (상영 안 함)'}</option>`).join('')}</select></div>
+      <div class="field"><label>상영관</label><select id="as">${D.screens.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div></div>
+      <div class="two"><div class="field"><label>시작 날짜</label><input type="date" id="ad" value="${showDate || todayKST()}"></div>
+      <div class="field"><label>며칠 동안 반복할까요?</label><select id="an">${[1, 2, 3, 5, 7, 14].map((n) => `<option value="${n}">${n === 1 ? '하루만' : n + '일 동안 매일'}</option>`).join('')}</select></div></div>
+      <div class="field"><label>시간 고르기 (여러 개 가능)</label><div class="chips" id="ac">${presets.map((t) => `<button type="button" class="chip" data-t="${t}">${t}</button>`).join('')}</div>
+        <div class="row" style="margin-top:8px"><input type="time" id="at" style="width:auto"><button type="button" class="btn ghost sm" id="aa">＋ 직접 추가</button></div></div>
+      <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="asave">추가하기</button></div>`);
+    $('[data-x]', box).onclick = closeModal;
+    $('#ac', box).onclick = (e) => { const c = e.target.closest('.chip'); if (c) c.classList.toggle('on'); };
+    $('#aa', box).onclick = () => {
+      const t = $('#at').value; if (!t) return;
+      if (!$(`[data-t="${t}"]`, box)) $('#ac', box).insertAdjacentHTML('beforeend', `<button type="button" class="chip on" data-t="${t}">${t}</button>`);
+      else $(`[data-t="${t}"]`, box).classList.add('on');
+    };
+    $('#asave', box).onclick = async () => {
+      const times = $$('.chip.on', box).map((c) => c.dataset.t);
+      if (!times.length) return toast('시간을 하나 이상 골라 주세요.', true);
+      const rows = [];
+      for (let i = 0; i < Number($('#an').value); i++) {
+        const d = addDays($('#ad').value, i);
+        times.forEach((t) => rows.push({ movie_id: $('#am').value, screen_id: $('#as').value, starts_at: kstToISO(d, t) }));
+      }
+      await must(sb.from('showtimes').insert(rows), `상영 시간 ${rows.length}개를 추가했어요.`);
+      showDate = $('#ad').value; closeModal(); show();
+    };
+  }
+
+  /* ---------- 4. 좌석 관리 ---------- */
+  const SEATS = { tab: 'layout', screen: null, tool: 'obstructed', student: null, date: null, showtime: null, moving: null };
+  PAGES.seats = async (el) => {
+    if (!D.screens.length) { el.innerHTML = head('💺 좌석 관리') + '<div class="card empty-s">먼저 상영관을 만들어 주세요.</div>'; return; }
+    if (!SEATS.screen || !D.screens.find((s) => s.id === SEATS.screen)) SEATS.screen = D.screens[0].id;
+    el.innerHTML = head('💺 좌석 관리', '상영관별 좌석 설정은 세 분의 선생님이 함께 써요.') + `
+      <div class="tabs-s"><button data-tab="layout" class="${SEATS.tab === 'layout' ? 'on' : ''}">좌석 설정 (시야가림·학생별 범위)</button><button data-tab="booked" class="${SEATS.tab === 'booked' ? 'on' : ''}">예매 좌석 관리</button></div>
+      <div id="seatPane"></div>`;
+    el.onclick = (e) => { const t = e.target.closest('[data-tab]'); if (t) { SEATS.tab = t.dataset.tab; SEATS.moving = null; show(); } };
+    if (SEATS.tab === 'layout') await seatLayout($('#seatPane'));
+    else await seatBooked($('#seatPane'));
+  };
+  refreshers.seats = () => { if (SEATS.tab === 'layout') seatLayout($('#seatPane')); else seatBooked($('#seatPane')); };
+
+  const STU_COLORS = ['#2f8a6b', '#c05a8e', '#3a7bd5', '#b8742a', '#6b5bd6', '#2a9bb8', '#a94442', '#5d8a2f'];
+  async function seatLayout(pane) {
+    const scr = D.screens.find((s) => s.id === SEATS.screen);
+    const [{ data: settings }, { data: assigned }] = await Promise.all([
+      sb.from('seat_settings').select('*').eq('screen_id', scr.id),
+      sb.from('student_seats').select('*').eq('screen_id', scr.id),
+    ]);
+    const kind = {}; (settings || []).forEach((s) => (kind[s.seat_code] = s.kind));
+    const owners = {}; (assigned || []).forEach((a) => { (owners[a.seat_code] = owners[a.seat_code] || []).push(a.student_id); });
+    const stuIds = [...new Set((assigned || []).map((a) => a.student_id))];
+    const color = (sid) => STU_COLORS[stuIds.indexOf(sid) % STU_COLORS.length];
+    const myStudents = D.students;
+    if (SEATS.tool === 'student' && !SEATS.student && myStudents.length) SEATS.student = (myStudents.find((s) => s.teacher_id === ME.id) || myStudents[0]).id;
+    const selCount = SEATS.student ? (assigned || []).filter((a) => a.student_id === SEATS.student).length : 0;
+    const ai = scr.cols >= 10 ? [2, scr.cols - 2] : scr.cols >= 6 ? [Math.floor(scr.cols / 2)] : [];
+
+    let grid = '';
+    for (let r = 1; r <= scr.rows; r++) {
+      const L = String.fromCharCode(64 + r);
+      grid += `<div class="srow"><button class="slabel" data-row="${L}" title="${L}열 전체에 적용">${L}</button>`;
+      for (let c = 1; c <= scr.cols; c++) {
+        const code = L + c;
+        let cls = '', label = c, style = '';
+        if (kind[code] === 'obstructed') { cls = 'obstructed'; label = '👁'; }
+        else if (kind[code] === 'closed') { cls = 'closed'; label = '✕'; }
+        else if (owners[code]) {
+          const o = owners[code];
+          if (SEATS.tool === 'student' && SEATS.student) cls = o.includes(SEATS.student) ? 'stu-me' : 'stu-other';
+          else { cls = 'stu'; style = `background:${color(o[0])}`; }
+          label = esc(sName(o[0]).slice(0, 2)) + (o.length > 1 ? '+' : '');
+        }
+        grid += `<button class="s ${cls}" data-seat="${code}" style="${style}" title="${code}${owners[code] ? ' · ' + owners[code].map(sName).join(', ') : ''}">${label}</button>`;
+        if (ai.includes(c)) grid += '<span class="saisle"></span>';
+      }
+      grid += `<button class="slabel" data-row="${L}">${L}</button></div>`;
+    }
+    const studentSummary = stuIds.length ? stuIds.map((sid) => `<span class="badge" style="background:${color(sid)};color:#fff">${esc(sName(sid))} ${(assigned || []).filter((a) => a.student_id === sid).length}석</span>`).join(' ') : '<span class="muted small">학생 전용 좌석이 없어요. 모든 학생이 공통 좌석을 골라요.</span>';
+    pane.innerHTML = `<div class="card">
+      <div class="row" style="margin-bottom:12px"><label class="muted" style="font-weight:800">상영관</label><select id="scrSel" style="width:auto">${D.screens.map((s) => `<option value="${s.id}" ${s.id === scr.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+        <span class="muted small">무엇으로 바꿀지 고른 뒤 좌석을 누르세요. 열 이름(A, B…)을 누르면 한 줄 전체가 바뀌어요.</span></div>
+      <div class="seat-tools">
+        <button class="tool ${SEATS.tool === 'obstructed' ? 'on' : ''}" data-tool="obstructed"><i style="background:var(--purple)"></i>시야가림석</button>
+        <button class="tool ${SEATS.tool === 'closed' ? 'on' : ''}" data-tool="closed"><i style="background:#1c2440;border:2px dashed #46557f"></i>선택 불가(닫기)</button>
+        <button class="tool ${SEATS.tool === 'student' ? 'on' : ''}" data-tool="student"><i style="background:var(--gold)"></i>학생 전용 좌석</button>
+        <button class="tool ${SEATS.tool === 'common' ? 'on' : ''}" data-tool="common"><i style="background:#3d5a99"></i>공통 좌석으로 되돌리기</button>
+      </div>
+      ${SEATS.tool === 'student' ? `<div class="row" style="margin-bottom:12px;background:#fff8e6;padding:10px 12px;border-radius:12px">
+        <b>학생</b><select id="stuSel" style="width:auto">${myStudents.map((s) => `<option value="${s.id}" ${s.id === SEATS.student ? 'selected' : ''}>${esc(s.avatar)} ${esc(s.name)} (${esc(tName(s.teacher_id))})</option>`).join('')}</select>
+        <span>이 학생이 고를 수 있는 좌석: <b>${selCount ? selCount + '석' : '정하지 않음 (공통 좌석 모두 가능)'}</b></span>
+        ${selCount ? '<button class="btn red sm" data-a="clearStu">이 학생 지정 모두 지우기</button>' : ''}</div>
+        <p class="small muted" style="margin-top:-4px">좌석을 누를 때마다 이 학생 전용으로 넣었다 뺐다 해요. 전용 좌석이 하나라도 있으면 이 학생은 그 좌석만 고를 수 있고, 다른 학생은 그 좌석을 고를 수 없어요.</p>` : ''}
+      <div class="seat-board"><div class="screen-line">SCREEN</div>${grid}</div>
+      <div class="legend-s"><span><i style="background:#3d5a99"></i>공통 좌석 (모든 학생)</span><span><i style="background:var(--purple)"></i>시야가림석</span><span><i style="background:#1c2440;border:2px dashed #46557f"></i>선택 불가</span><span><i style="background:#2f8a6b"></i>학생 전용 (이름 표시)</span></div>
+      <div style="margin-top:12px">${studentSummary}</div></div>`;
+
+    $('#scrSel').onchange = (e) => { SEATS.screen = e.target.value; seatLayout(pane); };
+    if ($('#stuSel')) $('#stuSel').onchange = (e) => { SEATS.student = e.target.value; seatLayout(pane); };
+    pane.onclick = async (e) => {
+      const tool = e.target.closest('[data-tool]');
+      if (tool) { SEATS.tool = tool.dataset.tool; return seatLayout(pane); }
+      if (e.target.closest('[data-a="clearStu"]')) {
+        await must(sb.from('student_seats').delete().eq('student_id', SEATS.student).eq('screen_id', scr.id), '지웠어요.');
+        return seatLayout(pane);
+      }
+      const seat = e.target.closest('[data-seat]'), row = e.target.closest('[data-row]');
+      let codes = [];
+      if (seat) codes = [seat.dataset.seat];
+      else if (row) for (let c = 1; c <= scr.cols; c++) codes.push(row.dataset.row + c);
+      if (!codes.length) return;
+      busyEditing = true;
+      try {
+        await applySeatTool(scr.id, codes, kind, owners, !!row);
+      } finally { busyEditing = false; }
+      seatLayout(pane);
+    };
+  }
+  async function applySeatTool(screenId, codes, kind, owners, isRow) {
+    const t = SEATS.tool;
+    if (t === 'obstructed' || t === 'closed') {
+      const allSame = codes.every((c) => kind[c] === t);
+      if (allSame) await must(sb.from('seat_settings').delete().eq('screen_id', screenId).in('seat_code', codes));
+      else {
+        await must(sb.from('student_seats').delete().eq('screen_id', screenId).in('seat_code', codes));
+        await must(sb.from('seat_settings').upsert(codes.map((c) => ({ screen_id: screenId, seat_code: c, kind: t }))));
+      }
+    } else if (t === 'common') {
+      await must(sb.from('seat_settings').delete().eq('screen_id', screenId).in('seat_code', codes));
+      await must(sb.from('student_seats').delete().eq('screen_id', screenId).in('seat_code', codes));
+    } else if (t === 'student') {
+      if (!SEATS.student) return toast('학생을 먼저 골라 주세요.', true);
+      const has = codes.every((c) => (owners[c] || []).includes(SEATS.student));
+      if (has) await must(sb.from('student_seats').delete().eq('screen_id', screenId).eq('student_id', SEATS.student).in('seat_code', codes));
+      else {
+        const add = codes.filter((c) => !kind[c]);
+        if (add.length < codes.length && !isRow) toast('시야가림석·닫힌 좌석은 학생 좌석으로 정할 수 없어요.', true);
+        if (add.length) await must(sb.from('student_seats').upsert(add.map((c) => ({ screen_id: screenId, seat_code: c, student_id: SEATS.student }))));
+      }
+    }
+  }
+
+  async function seatBooked(pane) {
+    SEATS.date = SEATS.date || todayKST();
+    const from = kstToISO(SEATS.date, '00:00'), to = kstToISO(addDays(SEATS.date, 1), '00:00');
+    const { data: shows } = await sb.from('showtimes').select('*').gte('starts_at', from).lt('starts_at', to).order('starts_at');
+    if (!shows.find((s) => s.id === SEATS.showtime)) SEATS.showtime = shows[0] ? shows[0].id : null;
+    const st = shows.find((s) => s.id === SEATS.showtime);
+    let board = '<div class="empty-s">이 날은 상영이 없어요.</div>', list = '';
+    if (st) {
+      const scr = D.screens.find((s) => s.id === st.screen_id);
+      const [{ data: locks }, { data: settings }] = await Promise.all([
+        sb.rpc('teacher_seat_locks', { p_showtime: st.id }),
+        sb.from('seat_settings').select('*').eq('screen_id', st.screen_id),
+      ]);
+      const L = {}; (locks || []).forEach((l) => (L[l.seat_code] = l));
+      const kind = {}; (settings || []).forEach((s) => (kind[s.seat_code] = s.kind));
+      const ai = scr.cols >= 10 ? [2, scr.cols - 2] : scr.cols >= 6 ? [Math.floor(scr.cols / 2)] : [];
+      board = `<div class="seat-board"><div class="screen-line">SCREEN</div>`;
+      for (let r = 1; r <= scr.rows; r++) {
+        const R = String.fromCharCode(64 + r);
+        board += `<div class="srow"><span class="slabel">${R}</span>`;
+        for (let c = 1; c <= scr.cols; c++) {
+          const code = R + c, l = L[code];
+          let cls = kind[code] || '', label = kind[code] === 'obstructed' ? '👁' : kind[code] === 'closed' ? '✕' : c;
+          if (l) { cls = l.status === 'booked' ? 'booked' : 'held'; label = esc((l.student_name || '').slice(0, 2)); }
+          if (SEATS.moving && SEATS.moving.seat === code) cls += ' pick';
+          board += `<button class="s ${cls}" data-bseat="${code}" title="${code}${l ? ' · ' + esc(l.student_name || '') : ''}">${label}</button>`;
+          if (ai.includes(c)) board += '<span class="saisle"></span>';
+        }
+        board += `<span class="slabel">${R}</span></div>`;
+      }
+      board += `</div><div class="legend-s"><span><i style="background:#e05b5b"></i>예매 완료</span><span><i style="background:#e3a23b"></i>학생이 고르는 중(임시)</span><span><i style="background:#3d5a99"></i>빈 좌석</span></div>`;
+      const booked = (locks || []).filter((l) => l.status === 'booked');
+      const byBk = {}; booked.forEach((l) => { (byBk[l.booking_id] = byBk[l.booking_id] || { no: l.booking_no, name: l.student_name, seats: [] }).seats.push(l.seat_code); });
+      list = Object.entries(byBk).length ? `<table class="t" style="margin-top:14px"><tr><th>예매번호</th><th>학생</th><th>좌석</th><th></th></tr>${Object.entries(byBk).map(([id, b]) => `<tr><td>${esc(b.no)}</td><td>${esc(b.name)}</td><td>${esc(b.seats.join(', '))}</td><td class="row end"><button class="btn red sm" data-cancel="${id}">예매 취소</button></td></tr>`).join('')}</table>` : '<p class="muted">아직 예매된 좌석이 없어요.</p>';
+      pane._L = L;
+    }
+    pane.innerHTML = `<div class="card"><div class="row" style="margin-bottom:12px">
+        <input type="date" id="bd" value="${SEATS.date}" style="width:auto">
+        <select id="bs" style="width:auto">${shows.map((s) => `<option value="${s.id}" ${s.id === SEATS.showtime ? 'selected' : ''}>${parts(s.starts_at).time} · ${esc((D.movies.find((m) => m.id === s.movie_id) || {}).title || '')} · ${esc((D.screens.find((x) => x.id === s.screen_id) || {}).name || '')}</option>`).join('')}</select>
+        <button class="btn ghost sm" data-a="reload">🔄 새로고침</button></div>
+      ${SEATS.moving ? `<div class="row" style="background:#fff8e6;padding:10px;border-radius:12px;margin-bottom:10px"><b>${esc(SEATS.moving.seat)}</b> 좌석을 옮길 빈자리를 누르세요. <button class="btn ghost sm" data-a="cancelMove">그만두기</button></div>` : '<p class="small muted" style="margin-top:0">예매된 좌석(빨강)을 누르면 예매를 취소하거나 다른 자리로 옮길 수 있어요.</p>'}
+      ${board}${list}</div>`;
+    $('#bd').onchange = (e) => { SEATS.date = e.target.value || todayKST(); SEATS.showtime = null; SEATS.moving = null; seatBooked(pane); };
+    if ($('#bs')) $('#bs').onchange = (e) => { SEATS.showtime = e.target.value; SEATS.moving = null; seatBooked(pane); };
+    pane.onclick = async (e) => {
+      const a = e.target.closest('[data-a]');
+      if (a && a.dataset.a === 'reload') return seatBooked(pane);
+      if (a && a.dataset.a === 'cancelMove') { SEATS.moving = null; return seatBooked(pane); }
+      const c = e.target.closest('[data-cancel]');
+      if (c) return cancelBooking(c.dataset.cancel, () => seatBooked(pane));
+      const s = e.target.closest('[data-bseat]'); if (!s) return;
+      const code = s.dataset.bseat, l = (pane._L || {})[code];
+      if (SEATS.moving) {
+        if (l) return toast('빈자리를 눌러 주세요.', true);
+        const r = await must(sb.rpc('teacher_change_seat', { p_booking: SEATS.moving.booking, p_old: SEATS.moving.seat, p_new: code }));
+        if (!r.ok) toast('옮기지 못했어요: ' + (r.code === 'taken' ? '이미 누가 고른 자리예요.' : r.code), true); else toast(`${SEATS.moving.seat} → ${code} 로 옮겼어요.`);
+        SEATS.moving = null; return seatBooked(pane);
+      }
+      if (!l) return;
+      if (l.status === 'held') return toast(`${l.student_name} 학생이 지금 고르는 중인 좌석이에요.`);
+      const box = openModal(`<h3>${esc(code)} 좌석</h3><p><b>${esc(l.student_name)}</b> 학생 · 예매번호 ${esc(l.booking_no)}</p>
+        <div class="mfoot"><button class="btn ghost" data-x="close">닫기</button><button class="btn" data-x="move">다른 자리로 옮기기</button><button class="btn red" data-x="cancel">예매 취소</button></div>`);
+      box.onclick = async (ev) => {
+        const x = ev.target.closest('[data-x]'); if (!x) return;
+        closeModal();
+        if (x.dataset.x === 'move') { SEATS.moving = { booking: l.booking_id, seat: code }; seatBooked(pane); }
+        if (x.dataset.x === 'cancel') cancelBooking(l.booking_id, () => seatBooked(pane));
+      };
+    };
+  }
+  async function cancelBooking(id, after) {
+    if (!(await confirmBox('예매 취소', '이 예매를 취소할까요? 좌석이 다시 빈자리가 돼요.', '예매 취소'))) return;
+    await must(sb.rpc('teacher_cancel_booking', { p_booking: id }), '예매를 취소했어요.');
+    after && after();
+  }
+
+  /* ---------- 5. 학생 관리 ---------- */
+  let stuFilter = 'mine';
+  PAGES.students = async (el) => {
+    const [{ data: cards }, { data: seats }] = await Promise.all([sb.from('cards').select('student_id,active'), sb.from('student_seats').select('student_id,screen_id')]);
+    const cc = {}; (cards || []).filter((c) => c.active).forEach((c) => (cc[c.student_id] = (cc[c.student_id] || 0) + 1));
+    const sc = {}; (seats || []).forEach((s) => (sc[s.student_id] = (sc[s.student_id] || 0) + 1));
+    const list = D.students.filter((s) => stuFilter === 'all' || (stuFilter === 'mine' ? s.teacher_id === ME.id : s.teacher_id === stuFilter));
+    el.innerHTML = head('🧒 학생 관리', '학생은 키오스크 첫 화면에서 자기 이름을 눌러 이용해요. 담당 교사를 정해 두면 반별로 나눠 보여요.', '<button class="btn gold" data-a="add">＋ 학생 등록</button>') + `
+      <div class="tabs-s"><button data-f="mine" class="${stuFilter === 'mine' ? 'on' : ''}">내 학생</button><button data-f="all" class="${stuFilter === 'all' ? 'on' : ''}">전체 학생</button>
+      ${D.teachers.filter((t) => t.id !== ME.id).map((t) => `<button data-f="${t.id}" class="${stuFilter === t.id ? 'on' : ''}">${esc(t.display_name)} 선생님</button>`).join('')}</div>
+      <div class="card tw">${list.length ? `<table class="t"><tr><th></th><th>이름</th><th>담당 교사</th><th>멤버십 카드</th><th>전용 좌석</th><th>메모</th><th>상태</th><th></th></tr>${list.map((s) => `<tr>
+        <td style="font-size:28px">${esc(s.avatar)}</td><td><b>${esc(s.name)}</b></td><td>${esc(tName(s.teacher_id))}</td>
+        <td>${cc[s.id] ? `<span class="badge b-ok">${cc[s.id]}장</span>` : '<span class="badge b-bad">없음</span>'}</td>
+        <td>${sc[s.id] ? `<span class="badge b-blue">${sc[s.id]}석</span>` : '<span class="muted small">공통 좌석</span>'}</td>
+        <td class="small muted">${esc(s.note || '')}</td><td>${s.active ? '<span class="badge b-ok">사용</span>' : '<span class="badge b-off">숨김</span>'}</td>
+        <td class="row end"><button class="btn ghost sm" data-a="seat" data-id="${s.id}">좌석 범위</button><button class="btn ghost sm" data-a="card" data-id="${s.id}">카드</button><button class="btn ghost sm" data-a="edit" data-id="${s.id}">수정</button><button class="btn red sm" data-a="del" data-id="${s.id}">삭제</button></td></tr>`).join('')}</table>`
+        : '<div class="empty-s">학생이 없어요. ‘학생 등록’을 눌러 추가해 주세요.</div>'}</div>`;
+    el.onclick = async (e) => {
+      const f = e.target.closest('[data-f]'); if (f) { stuFilter = f.dataset.f; return show(); }
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const s = D.students.find((x) => x.id === b.dataset.id);
+      if (b.dataset.a === 'add') studentForm();
+      if (b.dataset.a === 'edit') studentForm(s);
+      if (b.dataset.a === 'seat') { SEATS.tab = 'layout'; SEATS.tool = 'student'; SEATS.student = s.id; PAGE = 'seats'; location.hash = 'seats'; show(); }
+      if (b.dataset.a === 'card') cardForm(s.id);
+      if (b.dataset.a === 'del') {
+        if (!(await confirmBox('학생 삭제', `${esc(s.name)} 학생을 삭제할까요?<br>카드와 전용 좌석 설정도 지워져요. 지난 예매·구매 기록은 이름으로 남아요.<br><span class="small muted">잠시 안 보이게만 하려면 ‘수정’에서 ‘키오스크에 보이기’를 끄세요.</span>`, '삭제'))) return;
+        await must(sb.from('students').delete().eq('id', s.id), '삭제했어요.'); await loadBase(); show();
+      }
+    };
+  };
+  function studentForm(s = {}) {
+    const box = openModal(`<h3>${s.id ? '학생 정보 수정' : '학생 등록'}</h3><form id="stf">
+      <div class="field"><label>이름</label><input type="text" name="name" value="${esc(s.name || '')}" required maxlength="20"></div>
+      <div class="field"><label>프로필 그림</label><input type="hidden" name="avatar" value="${esc(s.avatar || '🙂')}">${avatarOpts(s.avatar || '🙂')}</div>
+      <div class="two"><div class="field"><label>담당 교사</label><select name="teacher_id">${D.teachers.map((t) => `<option value="${t.id}" ${(s.teacher_id || ME.id) === t.id ? 'selected' : ''}>${esc(t.display_name)}</option>`).join('')}</select></div>
+      <div class="field"><label>보이는 순서</label><input type="number" name="sort" value="${s.sort ?? 0}"></div></div>
+      <div class="field"><label>개별 이용 메모 (교사만 봐요)</label><input type="text" name="note" value="${esc(s.note || '')}" placeholder="예: 통로 쪽 좌석 선호, 소리 안내 필요"></div>
+      <label class="check"><input type="checkbox" name="active" ${s.active !== false ? 'checked' : ''}> 키오스크에 보이기</label>
+      ${s.id ? '' : '<p class="small muted">등록한 뒤 ‘카드’ 버튼으로 멤버십 카드를 연결해 주세요. 카드가 있어야 결제할 수 있어요.</p>'}
+      <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit">저장</button></div></form>`);
+    bindEmoji(box, '[name=avatar]');
+    $('[data-x]', box).onclick = closeModal;
+    $('#stf', box).onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const row = { name: f.get('name').trim(), avatar: f.get('avatar'), teacher_id: f.get('teacher_id'), sort: Number(f.get('sort')) || 0, note: f.get('note').trim() || null, active: !!f.get('active') };
+      if (s.id) await must(sb.from('students').update(row).eq('id', s.id), '저장했어요.');
+      else {
+        const d = await must(sb.from('students').insert(row).select().single(), '학생을 등록했어요.');
+        closeModal(); await loadBase(); show();
+        if (await confirmBox('멤버십 카드', `${esc(d.name)} 학생의 멤버십 카드를 지금 등록할까요?`, '카드 등록', false)) cardForm(d.id);
+        return;
+      }
+      closeModal(); await loadBase(); show();
+    };
+  }
+
+  /* ---------- 6. 멤버십 카드 ---------- */
+  PAGES.cards = async (el) => {
+    const { data: cards } = await sb.from('cards').select('id,student_id,last4,label,active,created_at').order('created_at', { ascending: false });
+    el.innerHTML = head('💳 멤버십 카드 관리', '카드 번호는 암호화해서 저장해요. 등록 뒤에는 뒤 4자리만 보여요.', '<button class="btn gold" data-a="add">＋ 카드 등록</button>') + `
+      <div class="card tw">${(cards || []).length ? `<table class="t"><tr><th>학생</th><th>담당 교사</th><th>카드 번호</th><th>메모</th><th>등록일</th><th>상태</th><th></th></tr>${cards.map((c) => {
+        const s = D.students.find((x) => x.id === c.student_id) || {};
+        return `<tr><td><b>${esc(s.avatar || '')} ${esc(s.name || '-')}</b></td><td>${esc(tName(s.teacher_id))}</td><td style="font-family:monospace;font-size:16px">****-****-****-${esc(c.last4)}</td><td>${esc(c.label || '')}</td><td>${fmt(c.created_at)}</td>
+          <td>${c.active ? '<span class="badge b-ok">사용 중</span>' : '<span class="badge b-off">정지</span>'}</td>
+          <td class="row end"><button class="btn ghost sm" data-a="toggle" data-id="${c.id}" data-v="${c.active}">${c.active ? '정지' : '다시 사용'}</button><button class="btn red sm" data-a="del" data-id="${c.id}">삭제</button></td></tr>`;
+      }).join('')}</table>` : '<div class="empty-s">등록된 카드가 없어요.</div>'}</div>`;
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      if (b.dataset.a === 'add') cardForm();
+      if (b.dataset.a === 'toggle') { await must(sb.from('cards').update({ active: b.dataset.v !== 'true' }).eq('id', b.dataset.id), '바꿨어요.'); show(); }
+      if (b.dataset.a === 'del') { if (await confirmBox('카드 삭제', '이 카드를 삭제할까요? 이 번호로는 더 이상 결제할 수 없어요.', '삭제')) { await must(sb.from('cards').delete().eq('id', b.dataset.id), '삭제했어요.'); show(); } }
+    };
+  };
+  function cardForm(studentId) {
+    const box = openModal(`<h3>멤버십 카드 등록</h3>
+      <div class="field"><label>학생</label><select id="cs">${D.students.map((s) => `<option value="${s.id}" ${s.id === studentId ? 'selected' : ''}>${esc(s.avatar)} ${esc(s.name)} (${esc(tName(s.teacher_id))})</option>`).join('')}</select></div>
+      <div class="field"><label>카드 번호 (숫자 4~16자리)</label><div class="row"><input type="text" id="cn" inputmode="numeric" maxlength="19" placeholder="예: 1234 5678 9012 3456" style="flex:1;font-size:20px;letter-spacing:1px"><button type="button" class="btn ghost" id="cg">🎲 자동 만들기</button></div>
+        <div class="hint">학생이 키패드로 누를 번호예요. 실물 카드에 적어 줄 수 있게 <b>저장 전에 꼭 적어 두세요</b> — 저장한 뒤에는 뒤 4자리만 보여요.</div></div>
+      <div class="field"><label>메모 (선택)</label><input type="text" id="cl" placeholder="예: 파란 카드"></div>
+      <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="csave">등록</button></div>`);
+    $('[data-x]', box).onclick = closeModal;
+    $('#cg', box).onclick = () => {
+      const a = new Uint32Array(4); crypto.getRandomValues(a);
+      $('#cn').value = [...a].map((x) => String(x % 10000).padStart(4, '0')).join(' ');
+    };
+    $('#csave', box).onclick = async () => {
+      const num = $('#cn').value.replace(/\D/g, '');
+      if (num.length < 4 || num.length > 16) return toast('카드 번호는 숫자 4~16자리로 넣어 주세요.', true);
+      const r = await must(sb.rpc('teacher_add_card', { p_student: $('#cs').value, p_number: num, p_label: $('#cl').value.trim() || null }));
+      if (!r.ok) return toast(r.code === 'card_duplicate' ? '이미 등록된 카드 번호예요. 다른 번호를 써 주세요.' : '카드 번호를 확인해 주세요.', true);
+      toast('카드를 등록했어요.'); closeModal(); show();
+    };
+  }
+
+  /* ---------- 7. 스낵 관리 ---------- */
+  PAGES.snacks = async (el) => {
+    el.innerHTML = head('🍿 스낵 관리', '세트·팝콘·음료 메뉴를 등록해요. ‘판매 안 함’으로 두면 학생 화면에 보이지 않아요.', '<button class="btn gold" data-a="add">＋ 상품 등록</button>') +
+      ['set', 'popcorn', 'drink'].map((cat) => {
+        const list = D.snacks.filter((s) => s.category === cat);
+        return `<div class="card"><h2>${CAT[cat]} <span class="muted small">${list.length}개</span></h2>${list.length ? `<div class="items">${list.map((s) => `<div class="item ${s.on_sale ? '' : 'off'}">
+          <div class="ph">${s.photo_url ? `<img src="${esc(s.photo_url)}">` : esc(s.emoji)}</div>
+          <div class="ib"><div class="in">${esc(s.name)}</div><div><b>${won(s.price)}원</b></div><div>${s.on_sale ? '<span class="badge b-ok">판매 중</span>' : '<span class="badge b-off">판매 안 함</span>'}</div>
+          <div class="ia"><button class="btn ghost sm" data-a="edit" data-id="${s.id}">수정</button><button class="btn ghost sm" data-a="toggle" data-id="${s.id}">${s.on_sale ? '판매 중지' : '판매'}</button><button class="btn red sm" data-a="del" data-id="${s.id}">삭제</button></div></div></div>`).join('')}</div>` : '<div class="empty-s">상품이 없어요.</div>'}</div>`;
+      }).join('');
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const s = D.snacks.find((x) => x.id === b.dataset.id);
+      if (b.dataset.a === 'add') snackForm();
+      if (b.dataset.a === 'edit') snackForm(s);
+      if (b.dataset.a === 'toggle') { await must(sb.from('snacks').update({ on_sale: !s.on_sale }).eq('id', s.id), '바꿨어요.'); await loadBase(); show(); }
+      if (b.dataset.a === 'del') { if (await confirmBox('상품 삭제', `‘${esc(s.name)}’을(를) 삭제할까요?`, '삭제')) { await must(sb.from('snacks').delete().eq('id', s.id), '삭제했어요.'); await loadBase(); show(); } }
+    };
+  };
+  function snackForm(s = {}) {
+    const box = openModal(`<h3>${s.id ? '상품 수정' : '상품 등록'}</h3><form id="snf">
+      <div class="field"><label>상품 사진</label><div class="img-pick"><div class="img-prev" id="pv">${s.photo_url ? `<img src="${esc(s.photo_url)}">` : esc(s.emoji || '🍿')}</div>
+        <div><input type="file" accept="image/*" id="pf"><div class="hint">사진이 없으면 아래 그림(이모지)으로 보여요.</div>${s.photo_url ? '<label class="check small"><input type="checkbox" id="pdel"> 사진 지우기</label>' : ''}</div></div></div>
+      <div class="field"><label>그림</label><input type="hidden" name="emoji" value="${esc(s.emoji || '🍿')}"><div class="emoji-pick">${SNACK_EMOJI.map((e) => `<button type="button" data-emo="${e}" class="${e === (s.emoji || '🍿') ? 'on' : ''}">${e}</button>`).join('')}</div></div>
+      <div class="field"><label>상품명</label><input type="text" name="name" value="${esc(s.name || '')}" required maxlength="30"></div>
+      <div class="two"><div class="field"><label>카테고리</label><select name="category">${Object.entries(CAT).map(([k, v]) => `<option value="${k}" ${s.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label>가격</label><input type="number" name="price" min="0" step="100" value="${s.price ?? 3000}" required></div></div>
+      <div class="two"><label class="check"><input type="checkbox" name="on_sale" ${s.on_sale !== false ? 'checked' : ''}> 판매 중</label>
+      <div class="field"><label>보이는 순서</label><input type="number" name="sort" value="${s.sort ?? 0}"></div></div>
+      <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit" id="ssave">저장</button></div></form>`);
+    bindEmoji(box, '[name=emoji]');
+    $('[data-x]', box).onclick = closeModal;
+    $('#pf', box).onchange = (e) => { const f = e.target.files[0]; if (f) $('#pv', box).innerHTML = `<img src="${URL.createObjectURL(f)}">`; };
+    $('#snf', box).onsubmit = async (e) => {
+      e.preventDefault();
+      $('#ssave').disabled = true;
+      const f = new FormData(e.target);
+      const row = { name: f.get('name').trim(), category: f.get('category'), price: Number(f.get('price')) || 0, emoji: f.get('emoji'), on_sale: !!f.get('on_sale'), sort: Number(f.get('sort')) || 0 };
+      try {
+        const file = $('#pf', box).files[0];
+        if (file) row.photo_url = await uploadImage(file, 'snacks');
+        else if ($('#pdel', box) && $('#pdel', box).checked) row.photo_url = null;
+        if (s.id) await must(sb.from('snacks').update(row).eq('id', s.id), '저장했어요.');
+        else await must(sb.from('snacks').insert(row), '상품을 등록했어요.');
+        closeModal(); await loadBase(); show();
+      } catch (er) { $('#ssave').disabled = false; toast(errMsg(er), true); }
+    };
+  }
+
+  /* ---------- 8. 예매 및 결제 내역 ---------- */
+  const H = { tab: 'movie', range: '7', student: '' };
+  PAGES.history = async (el) => {
+    const since = H.range === 'all' ? '2000-01-01T00:00:00Z' : kstToISO(addDays(todayKST(), -(Number(H.range) - 1)), '00:00');
+    let rows;
+    if (H.tab === 'movie') {
+      let q = sb.from('bookings').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
+      if (H.student) q = q.eq('student_id', H.student);
+      rows = (await q).data || [];
+    } else {
+      let q = sb.from('snack_orders').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
+      if (H.student) q = q.eq('student_id', H.student);
+      rows = (await q).data || [];
+    }
+    const paid = rows.filter((r) => r.status === 'paid');
+    const sum = paid.reduce((a, r) => a + r.total, 0);
+    el.innerHTML = head('🧾 예매 및 결제 내역', '학생별 영화 예매와 스낵 구매 기록이에요. 행을 누르면 티켓·영수증을 볼 수 있어요.') + `
+      <div class="tabs-s"><button data-t="movie" class="${H.tab === 'movie' ? 'on' : ''}">🎬 영화 예매</button><button data-t="snack" class="${H.tab === 'snack' ? 'on' : ''}">🍿 스낵 구매</button></div>
+      <div class="card"><div class="row" style="margin-bottom:12px">
+        <select id="hr" style="width:auto">${[['1', '오늘'], ['7', '최근 7일'], ['30', '최근 30일'], ['all', '전체']].map(([k, v]) => `<option value="${k}" ${H.range === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <select id="hs" style="width:auto"><option value="">모든 학생</option>${D.students.map((s) => `<option value="${s.id}" ${H.student === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+        <span style="margin-left:auto"><b>${paid.length}건</b> · 합계 <b>${won(sum)}원</b></span></div>
+      <div class="tw">${rows.length ? (H.tab === 'movie' ? `<table class="t"><tr><th>예매번호</th><th>결제 일시</th><th>학생</th><th>영화</th><th>상영</th><th>좌석</th><th>금액</th><th>영수증</th><th>상태</th><th></th></tr>${rows.map((b) => `<tr data-view="${b.id}" style="cursor:pointer">
+          <td>${esc(b.booking_no)}</td><td>${fmtFull(b.created_at)}</td><td><b>${esc(b.student_name)}</b></td><td>${esc(b.movie_title)}</td><td>${esc(b.screen_name)} ${fmt(b.starts_at)}</td><td>${esc(b.seats.join(', '))}</td><td>${won(b.total)}원</td>
+          <td>${b.receipt_choice === 'yes' ? '<span class="badge b-blue">발급</span>' : b.receipt_choice === 'no' ? '<span class="badge b-off">미발급</span>' : '-'}</td>
+          <td>${b.status === 'paid' ? '<span class="badge b-ok">결제 완료</span>' : '<span class="badge b-off">취소</span>'}</td>
+          <td>${b.status === 'paid' ? `<button class="btn red sm" data-cancel="${b.id}">취소</button>` : ''}</td></tr>`).join('')}</table>`
+        : `<table class="t"><tr><th>거래번호</th><th>결제 일시</th><th>학생</th><th>상품</th><th>금액</th><th>영수증</th></tr>${rows.map((o) => `<tr data-view="${o.id}" style="cursor:pointer">
+          <td>${esc(o.order_no)}</td><td>${fmtFull(o.created_at)}</td><td><b>${esc(o.student_name)}</b></td><td>${o.items.map((i) => `${esc(i.name)}×${i.qty}`).join(', ')}</td><td>${won(o.total)}원</td>
+          <td>${o.receipt_choice === 'yes' ? '<span class="badge b-blue">발급</span>' : o.receipt_choice === 'no' ? '<span class="badge b-off">미발급</span>' : '-'}</td></tr>`).join('')}</table>`)
+        : '<div class="empty-s">기록이 없어요.</div>'}</div></div>`;
+    $('#hr').onchange = (e) => { H.range = e.target.value; show(); };
+    $('#hs').onchange = (e) => { H.student = e.target.value; show(); };
+    el.onclick = (e) => {
+      const t = e.target.closest('[data-t]'); if (t) { H.tab = t.dataset.t; return show(); }
+      const c = e.target.closest('[data-cancel]'); if (c) { e.stopPropagation(); return cancelBooking(c.dataset.cancel, show); }
+      const v = e.target.closest('[data-view]'); if (!v) return;
+      const r = rows.find((x) => x.id === v.dataset.view);
+      const html = H.tab === 'movie' ? E.ticketHTML(r, D.settings) + E.receiptHTML(E.bookingReceipt(r), D.settings) : E.receiptHTML(E.snackReceipt(r), D.settings);
+      const box = openModal(`<h3>${H.tab === 'movie' ? '티켓 · 영수증 보기' : '영수증 보기'}</h3><div class="preview-papers">${html}</div><div class="mfoot"><button class="btn ghost" data-x>닫기</button></div>`, true);
+      $('[data-x]', box).onclick = closeModal;
+    };
+  };
+
+  /* ---------- 9. 영수증 발급 내역 ---------- */
+  const KIND = { ticket: '영화 티켓', movie_receipt: '영화 결제 영수증', snack_receipt: '스낵 결제 영수증' };
+  function receiptTable(list, actions = true) {
+    if (!list.length) return '<div class="empty-s">발급 기록이 없어요.</div>';
+    return `<div class="tw"><table class="t"><tr><th>발급 일시</th><th>학생</th><th>종류</th><th>파일 이름</th><th>드라이브 저장</th>${actions ? '<th></th>' : ''}</tr>${list.map((r) => `<tr>
+      <td>${fmtFull(r.created_at)}</td><td><b>${esc(r.student_name)}</b></td><td>${KIND[r.kind]}</td><td class="small">${esc(r.file_name)}</td>
+      <td>${r.status === 'uploaded' ? `<span class="badge b-ok">저장 완료</span> ${r.drive_url ? `<a href="${esc(r.drive_url)}" target="_blank" class="small">열기</a>` : ''}` : r.status === 'failed' ? `<span class="badge b-bad">실패</span><div class="small muted">${esc(r.error || '')}</div>` : '<span class="badge b-wait">저장 중</span>'}</td>
+      ${actions ? `<td>${r.status !== 'uploaded' ? `<button class="btn ghost sm" data-retry="${r.id}">🔄 다시 올리기</button>` : ''}</td>` : ''}</tr>`).join('')}</table></div>`;
+  }
+  PAGES.receipts = async (el) => {
+    const { data } = await sb.from('receipts').select('*').order('created_at', { ascending: false }).limit(300);
+    const list = data || [];
+    const fail = list.filter((r) => r.status === 'failed').length;
+    el.innerHTML = head('📄 영수증 발급 내역', '학생이 ‘발급하기’를 고른 티켓·영수증 PDF가 구글 드라이브에 올라갔는지 확인해요.', fail ? `<button class="btn gold" data-a="retryAll">실패한 ${fail}건 모두 다시 올리기</button>` : '') +
+      `<div class="card">${receiptTable(list)}</div>`;
+    el.onclick = async (e) => {
+      const r = e.target.closest('[data-retry]');
+      const all = e.target.closest('[data-a="retryAll"]');
+      const ids = r ? [r.dataset.retry] : all ? list.filter((x) => x.status === 'failed').map((x) => x.id) : [];
+      if (!ids.length) return;
+      toast('다시 올리는 중…');
+      for (const id of ids) await sb.rpc('teacher_retry_receipt', { p_id: id });
+      for (let i = 0; i < ids.length; i += 5) {
+        await fetch(`${SUPABASE_URL}/functions/v1/issue-receipts`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }, body: JSON.stringify({ receipt_ids: ids.slice(i, i + 5) }) }).catch(() => {});
+      }
+      show();
+    };
+  };
+
+  /* ---------- 10. 구글 드라이브 설정 ---------- */
+  function appsScript(secret) {
+    return `// EROOM CINEMA 영수증 자동 저장 (Google Apps Script)
+// 이 코드를 그대로 붙여넣으세요. 아래 비밀 키는 바꾸지 마세요.
+const SECRET = '${secret}';
+const FOLDER_NAME = 'EROOM CINEMA 영수증';
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const body = JSON.parse(e.postData.contents);
+    if (body.secret !== SECRET) return out_({ ok: false, error: '비밀 키가 맞지 않아요.' });
+    const root = folder_(DriveApp.getRootFolder(), FOLDER_NAME);
+    const target = body.subfolder ? folder_(root, String(body.subfolder)) : root;
+    const blob = Utilities.newBlob(body.html, 'text/html', 'receipt.html')
+      .getAs('application/pdf')
+      .setName(String(body.fileName || 'receipt.pdf'));
+    const file = target.createFile(blob);
+    return out_({ ok: true, id: file.getId(), url: file.getUrl() });
+  } catch (err) {
+    return out_({ ok: false, error: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet() {
+  return out_({ ok: true, message: 'EROOM CINEMA 영수증 저장소가 켜져 있어요.' });
+}
+
+// 처음 한 번 실행해서 구글 드라이브 권한을 허용해 주세요.
+function 권한승인() {
+  const f = folder_(DriveApp.getRootFolder(), FOLDER_NAME);
+  Logger.log('준비 완료: ' + f.getUrl());
+}
+
+function folder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+function out_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+`;
+  }
+  PAGES.drive = async (el) => {
+    const { data: st } = await sb.rpc('teacher_drive_status');
+    const status = `<div class="card"><h2>☁️ 연동 상태</h2>
+      ${st && st.configured ? '<span class="badge b-ok" style="font-size:15px">연결됨</span>' : '<span class="badge b-bad" style="font-size:15px">아직 연결 안 됨</span>'}
+      ${st && st.last_ok ? `<p class="small">마지막 저장 성공: ${esc(st.last_ok)}</p>` : ''}
+      ${st && st.last_error ? `<p class="small" style="color:var(--bad)">마지막 오류: ${esc(st.last_error)}</p>` : ''}
+      <p class="small muted">PDF는 연결한 구글 계정의 내 드라이브 › <b>EROOM CINEMA 영수증</b> › 날짜별 폴더에 저장돼요. 세 분의 선생님 모두 같은 곳을 써요.</p></div>`;
+    if (!ME.is_admin) { el.innerHTML = head('☁️ 구글 드라이브 설정') + status + '<div class="card">🔒 설정 변경은 관리자 교사만 할 수 있어요.</div>'; return; }
+    const { data: cfg } = await sb.rpc('admin_drive_config');
+    el.innerHTML = head('☁️ 구글 드라이브 설정', '처음 한 번만 설정하면 돼요. 약 5분 걸려요.') + status + `
+      <div class="card"><h2>1️⃣ 구글 Apps Script 만들기</h2><ol class="steps">
+        <li>영수증을 모을 구글 계정으로 로그인한 뒤 <a href="https://script.google.com/home/projects/create" target="_blank">script.google.com 새 프로젝트</a>를 열어요.</li>
+        <li>왼쪽 위 제목을 <span class="kbd">EROOM CINEMA 영수증</span>으로 바꿔요.</li>
+        <li>원래 있던 코드를 모두 지우고 아래 코드를 붙여넣은 뒤 💾 저장을 눌러요.</li></ol>
+        <div class="row" style="margin:8px 0"><button class="btn gold" data-a="copy">📋 코드 복사하기</button><span class="small muted">코드 안의 비밀 키는 이 영화관 전용이에요. 다른 사람에게 보내지 마세요.</span></div>
+        <pre class="code" id="code">${esc(appsScript(cfg.secret))}</pre></div>
+      <div class="card"><h2>2️⃣ 권한 허용하기</h2><ol class="steps">
+        <li>위쪽 함수 선택 칸에서 <span class="kbd">권한승인</span>을 고르고 <span class="kbd">▶ 실행</span>을 눌러요.</li>
+        <li>‘권한 검토’ → 내 계정 선택 → (경고가 나오면) ‘고급’ → ‘EROOM CINEMA 영수증(으)로 이동’ → ‘허용’을 눌러요.</li></ol></div>
+      <div class="card"><h2>3️⃣ 웹 앱으로 배포하기</h2><ol class="steps">
+        <li>오른쪽 위 <span class="kbd">배포</span> → <span class="kbd">새 배포</span>를 눌러요.</li>
+        <li>톱니바퀴(유형 선택)에서 <span class="kbd">웹 앱</span>을 골라요.</li>
+        <li>‘다음 사용자 인증 정보로 실행’은 <span class="kbd">나</span>, ‘액세스 권한이 있는 사용자’는 <span class="kbd">모든 사용자</span>로 정하고 <span class="kbd">배포</span>를 눌러요.</li>
+        <li>나오는 <b>웹 앱 URL</b>(https://script.google.com/macros/s/…/exec)을 복사해서 아래 칸에 붙여넣어요.</li></ol>
+        <p class="small muted">‘모든 사용자’로 열어도 비밀 키가 맞아야만 저장되니 안전해요. 코드를 고친 뒤에는 ‘배포 관리’에서 새 버전으로 다시 배포해야 반영돼요.</p></div>
+      <div class="card"><h2>4️⃣ 주소 저장하고 테스트하기</h2>
+        <div class="field"><label>웹 앱 URL</label><input type="url" id="du" value="${esc(cfg.url || '')}" placeholder="https://script.google.com/macros/s/.../exec"></div>
+        <div class="row"><button class="btn gold" data-a="save">저장</button><button class="btn" data-a="test">🧪 연결 테스트 (테스트 PDF 저장)</button><span id="dr" class="small"></span></div></div>`;
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      if (b.dataset.a === 'copy') {
+        const text = appsScript(cfg.secret);
+        try { await navigator.clipboard.writeText(text); toast('코드를 복사했어요.'); }
+        catch (er) { const r = document.createRange(); r.selectNodeContents($('#code')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('코드를 선택했어요. 복사(Ctrl+C)해 주세요.'); }
+      }
+      if (b.dataset.a === 'save') {
+        const r = await must(sb.rpc('admin_set_drive_url', { p_url: $('#du').value.trim() }));
+        if (!r.ok) return toast('주소는 https://script.google.com/ 으로 시작해야 해요.', true);
+        toast('저장했어요. 이제 연결 테스트를 눌러 보세요.'); cfg.url = $('#du').value.trim();
+      }
+      if (b.dataset.a === 'test') {
+        $('#dr').textContent = '테스트 중…';
+        const { data: s } = await sb.auth.getSession();
+        try {
+          const res = await fetch(`${SUPABASE_URL}/functions/v1/issue-receipts`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${s.session.access_token}` }, body: JSON.stringify({ action: 'test' }) });
+          const r = await res.json();
+          $('#dr').innerHTML = r.ok ? `✅ 성공! <a href="${esc(r.url)}" target="_blank">테스트 PDF 열기</a>` : `❌ 실패: ${esc(r.error || '')}`;
+        } catch (er) { $('#dr').textContent = '❌ 연결하지 못했어요.'; }
+      }
+    };
+  };
+
+  /* ---------- 11. 계정 관리 ---------- */
+  PAGES.accounts = async (el) => {
+    const s = D.settings;
+    el.innerHTML = head('👥 계정 관리', '선생님 계정과 영화관 기본 설정이에요.') + `
+      <div class="card"><h2>🙋 내 계정</h2><div class="two">
+        <div class="field"><label>화면에 보일 이름</label><div class="row"><input type="text" id="mn" value="${esc(ME.display_name)}" style="flex:1"><button class="btn sm" data-a="myName">저장</button></div></div>
+        <div class="field"><label>새 비밀번호 (6자 이상)</label><div class="row"><input type="password" id="mp" autocomplete="new-password" style="flex:1"><button class="btn sm" data-a="myPw">바꾸기</button></div></div></div>
+        <p class="small muted">아이디: <b>${esc(ME.username)}</b></p></div>
+      <div class="card"><h2>👩‍🏫 선생님 계정 ${ME.is_admin ? '<button class="btn gold sm" data-a="addT" style="margin-left:auto">＋ 선생님 추가</button>' : ''}</h2>
+        <table class="t"><tr><th>이름</th><th>아이디</th><th>권한</th><th>담당 학생</th>${ME.is_admin ? '<th></th>' : ''}</tr>${D.teachers.map((t) => `<tr>
+          <td><b>${esc(t.display_name)}</b>${t.id === ME.id ? ' <span class="small muted">(나)</span>' : ''}</td><td>${esc(t.username)}</td>
+          <td>${t.is_admin ? '<span class="badge b-wait">관리자</span>' : '<span class="badge b-off">일반</span>'}</td><td>${D.students.filter((x) => x.teacher_id === t.id).length}명</td>
+          ${ME.is_admin ? `<td class="row end"><button class="btn ghost sm" data-a="renameT" data-id="${t.id}">이름</button><button class="btn ghost sm" data-a="pwT" data-id="${t.id}">비밀번호 재설정</button>
+            ${t.id !== ME.id ? `<button class="btn ghost sm" data-a="adminT" data-id="${t.id}" data-v="${t.is_admin}">${t.is_admin ? '관리자 해제' : '관리자로'}</button><button class="btn red sm" data-a="delT" data-id="${t.id}">삭제</button>` : ''}</td>` : ''}</tr>`).join('')}</table></div>
+      <div class="card"><h2>🎬 영화관 기본 설정 ${ME.is_admin ? '' : '<span class="small muted">(관리자만 바꿀 수 있어요)</span>'}</h2>
+        <div class="two"><div class="field"><label>영화관 이름</label><input type="text" id="s_cinema_name" value="${esc(s.cinema_name || 'EROOM CINEMA')}"></div>
+        <div class="field"><label>영수증 주소</label><input type="text" id="s_address" value="${esc(s.address || '')}"></div>
+        <div class="field"><label>티켓 안내 문구</label><input type="text" id="s_ticket_message" value="${esc(s.ticket_message || '')}"></div>
+        <div class="field"><label>영수증 안내 문구</label><input type="text" id="s_receipt_message" value="${esc(s.receipt_message || '')}"></div>
+        <div class="field"><label>좌석 임시 점유 시간(분)</label><input type="number" id="s_hold_minutes" min="1" max="30" value="${esc(s.hold_minutes ?? 5)}"><span class="hint">좌석을 고른 뒤 이 시간 안에 결제하지 않으면 자리가 풀려요.</span></div>
+        <div class="field"><label>자동으로 처음 화면 (초)</label><input type="number" id="s_idle_seconds" min="30" max="600" value="${esc(s.idle_seconds ?? 90)}"><span class="hint">이 시간 동안 아무것도 누르지 않으면 ‘계속할까요?’를 묻고 처음으로 돌아가요.</span></div>
+        <div class="field"><label>한 번에 고를 수 있는 좌석 수</label><input type="number" id="s_max_seats" min="1" max="10" value="${esc(s.max_seats ?? 4)}"></div></div>
+        ${ME.is_admin ? '<button class="btn gold" data-a="saveSet">설정 저장</button>' : ''}</div>`;
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const a = b.dataset.a, id = b.dataset.id;
+      if (a === 'myName') { const r = await callAdmin({ action: 'update_self', display_name: $('#mn').value.trim() }); if (r.ok) { toast('저장했어요.'); await loadBase(); startApp(); } else toast(r.error, true); }
+      if (a === 'myPw') {
+        const p = $('#mp').value; if (p.length < 6) return toast('6자 이상으로 써 주세요.', true);
+        const { error } = await sb.auth.updateUser({ password: p });
+        if (error) toast(errMsg(error), true); else { toast('비밀번호를 바꿨어요.'); $('#mp').value = ''; }
+      }
+      if (a === 'addT') {
+        const box = openModal(`<h3>선생님 추가</h3><div class="two"><div class="field"><label>아이디</label><input type="text" id="nu" autocapitalize="off" placeholder="teacher4"></div><div class="field"><label>이름</label><input type="text" id="nn"></div></div>
+          <div class="field"><label>비밀번호 (6자 이상)</label><input type="password" id="np" autocomplete="new-password"></div><label class="check"><input type="checkbox" id="na"> 관리자 권한</label>
+          <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="ns">추가</button></div>`);
+        $('[data-x]', box).onclick = closeModal;
+        $('#ns', box).onclick = async () => {
+          const r = await callAdmin({ action: 'create_teacher', username: $('#nu').value.trim().toLowerCase(), display_name: $('#nn').value.trim(), password: $('#np').value, is_admin: $('#na').checked });
+          if (!r.ok) return toast('추가하지 못했어요: ' + (r.error === 'bad_input' ? '아이디(영문 소문자·숫자 3~20자)와 비밀번호(6자 이상)를 확인해 주세요.' : r.error), true);
+          toast('선생님을 추가했어요.'); closeModal(); await loadBase(); show();
+        };
+      }
+      if (a === 'renameT') {
+        const t = D.teachers.find((x) => x.id === id);
+        const box = openModal(`<h3>이름 바꾸기</h3><div class="field"><input type="text" id="rn" value="${esc(t.display_name)}"></div><div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="rs">저장</button></div>`);
+        $('[data-x]', box).onclick = closeModal;
+        $('#rs', box).onclick = async () => { const r = await callAdmin({ action: 'update_teacher', teacher_id: id, display_name: $('#rn').value.trim() }); if (!r.ok) return toast(r.error, true); closeModal(); await loadBase(); show(); };
+      }
+      if (a === 'pwT') {
+        const t = D.teachers.find((x) => x.id === id);
+        const box = openModal(`<h3>${esc(t.display_name)} 비밀번호 재설정</h3><div class="field"><label>새 비밀번호 (6자 이상)</label><input type="password" id="rp" autocomplete="new-password"></div><div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="rs">바꾸기</button></div>`);
+        $('[data-x]', box).onclick = closeModal;
+        $('#rs', box).onclick = async () => { const r = await callAdmin({ action: 'reset_password', teacher_id: id, password: $('#rp').value }); if (!r.ok) return toast('6자 이상으로 써 주세요.', true); toast('바꿨어요. 선생님께 새 비밀번호를 알려 주세요.'); closeModal(); };
+      }
+      if (a === 'adminT') { const r = await callAdmin({ action: 'set_admin', teacher_id: id, is_admin: b.dataset.v !== 'true' }); if (!r.ok) return toast(r.error, true); await loadBase(); show(); }
+      if (a === 'delT') {
+        const t = D.teachers.find((x) => x.id === id);
+        if (!(await confirmBox('선생님 삭제', `${esc(t.display_name)} 선생님 계정을 삭제할까요?<br>담당 학생은 ‘미지정’으로 바뀌고, 학생 정보는 그대로 남아요.`, '삭제'))) return;
+        const r = await callAdmin({ action: 'delete_teacher', teacher_id: id }); if (!r.ok) return toast(r.error, true); toast('삭제했어요.'); await loadBase(); show();
+      }
+      if (a === 'saveSet') {
+        const keys = ['cinema_name', 'address', 'ticket_message', 'receipt_message', 'hold_minutes', 'idle_seconds', 'max_seats'];
+        const num = ['hold_minutes', 'idle_seconds', 'max_seats'];
+        const rows = keys.map((k) => ({ key: k, value: num.includes(k) ? Number($('#s_' + k).value) || 0 : $('#s_' + k).value.trim() }));
+        await must(sb.from('settings').upsert(rows), '설정을 저장했어요. 모든 태블릿에 바로 반영돼요.'); await loadBase();
+      }
+    };
+  };
+
+  boot();
+})();

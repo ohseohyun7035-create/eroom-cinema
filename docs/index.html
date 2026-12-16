@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1630">
+<title>EROOM CINEMA 키오스크</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="assets/paper.css">
+<link rel="stylesheet" href="assets/kiosk.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <button class="logo" data-act="home" aria-label="처음 화면으로">
+      <span class="logo-mark">E</span>
+      <span class="logo-text"><b>EROOM</b> CINEMA</span>
+    </button>
+    <ol class="steps" id="steps"></ol>
+    <div class="top-right">
+      <span class="who" id="who"></span>
+      <button class="tts-btn" id="ttsBtn" data-act="tts" aria-label="소리 안내 켜고 끄기">🔊</button>
+    </div>
+  </header>
+
+  <main id="main" class="main"></main>
+
+  <footer class="bottom">
+    <button class="nav-btn home" data-act="home"><span>🏠</span>처음으로</button>
+    <button class="nav-btn back" data-act="back" id="backBtn"><span>◀</span>이전 화면</button>
+    <div class="spacer"></div>
+    <a class="teacher-link" href="teacher/" id="teacherLink">👩‍🏫 교사 로그인</a>
+  </footer>
+</div>
+
+<div id="overlay" class="overlay hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/kiosk.js"></script>
+</body>
+</html>
