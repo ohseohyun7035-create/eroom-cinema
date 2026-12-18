@@ -54,6 +54,20 @@ td{font-size:12px;vertical-align:top;} .wrap{width:300px;margin:20px auto;border
 const row = (k: string, v: string) =>
   `<tr><td style="width:78px;font-size:13px;">${esc(k)}</td><td style="width:14px;font-size:13px;">:</td><td style="font-size:13px;">${esc(v)}</td></tr>`;
 
+function peopleText(bk: any) {
+  const a = bk.adults || 0, c = bk.children || 0;
+  if (!a && !c) return `${bk.people}명`;
+  return [a ? `성인 ${a}명` : '', c ? `어린이 ${c}명` : ''].filter(Boolean).join(', ');
+}
+function bookingItems(bk: any) {
+  const a = bk.adults || 0, c = bk.children || 0;
+  if (!a && !c) return [{ name: `영화관람권(${bk.screen_name})`, price: bk.unit_price, qty: bk.people, amount: bk.amount }];
+  const out: any[] = [];
+  if (a) out.push({ name: `일반(성인) ${bk.screen_name}`, price: bk.unit_price, qty: a, amount: bk.unit_price * a });
+  if (c) out.push({ name: `어린이 ${bk.screen_name}`, price: bk.child_price, qty: c, amount: bk.child_price * c });
+  return out;
+}
+
 function ticketHtml(bk: any, set: Record<string, any>) {
   const buy = kst(bk.created_at), show = kst(bk.starts_at);
   return page(`
@@ -68,7 +82,7 @@ function ticketHtml(bk: any, set: Record<string, any>) {
     ${row('상영시간', show.time)}
     ${row('상영관', bk.screen_name)}
     ${row('좌석번호', (bk.seats || []).join(', '))}
-    ${row('관람인원', `${bk.people}명`)}
+    ${row('관람인원', peopleText(bk))}
     ${row('관람객', bk.student_name)}
   </table>
   ${dash}
@@ -183,7 +197,7 @@ Deno.serve(async (req) => {
         html = rc.kind === 'ticket'
           ? ticketHtml(bk, settings)
           : receiptHtml({ no: bk.booking_no, at: bk.created_at, title: bk.movie_title,
-              items: [{ name: `영화관람권(${bk.screen_name})`, price: bk.unit_price, qty: bk.people, amount: bk.amount }],
+              items: bookingItems(bk),
               discount: bk.discount, total: bk.total, last4: bk.card_last4 }, settings);
       } else {
         const { data: od } = await db.from('snack_orders').select('*').eq('id', rc.order_id).single();

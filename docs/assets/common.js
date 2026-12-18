@@ -78,7 +78,7 @@ window.EROOM = (() => {
       <div class="p-row"><span>상영시간</span><b>:</b><span class="p-strong">${show.time}</span></div>
       <div class="p-row"><span>상영관</span><b>:</b><span class="p-strong">${esc(bk.screen_name)}</span></div>
       <div class="p-row"><span>좌석번호</span><b>:</b><span class="p-strong">${esc((bk.seats || []).join(', '))}</span></div>
-      <div class="p-row"><span>관람인원</span><b>:</b><span>${bk.people}명</span></div>
+      <div class="p-row"><span>관람인원</span><b>:</b><span>${peopleText(bk)}</span></div>
       <div class="p-row"><span>관람객</span><b>:</b><span>${esc(bk.student_name)}</span></div>
       <div class="p-dash"></div>
       <div class="p-total"><span>총 결제금액 :</span><strong>${won(bk.total)}원</strong></div>
@@ -113,9 +113,21 @@ window.EROOM = (() => {
       ${barcodeSVG(String(o.no).replace('-', ''))}
     </div>`;
   }
+  const peopleText = (bk) => {
+    const a = bk.adults || 0, c = bk.children || 0;
+    if (!a && !c) return `${bk.people}명`;
+    return [a ? `성인 ${a}명` : '', c ? `어린이 ${c}명` : ''].filter(Boolean).join(', ');
+  };
+  const bookingItems = (bk) => {
+    const a = bk.adults || 0, c = bk.children || 0;
+    if (!a && !c) return [{ name: `영화관람권(${bk.screen_name})`, price: bk.unit_price, qty: bk.people, amount: bk.amount }];
+    const out = [];
+    if (a) out.push({ name: `일반(성인) ${bk.screen_name}`, price: bk.unit_price, qty: a, amount: bk.unit_price * a });
+    if (c) out.push({ name: `어린이 ${bk.screen_name}`, price: bk.child_price, qty: c, amount: bk.child_price * c });
+    return out;
+  };
   const bookingReceipt = (bk) => ({ no: bk.booking_no, at: bk.created_at, title: bk.movie_title,
-    items: [{ name: `영화관람권(${bk.screen_name})`, price: bk.unit_price, qty: bk.people, amount: bk.amount }],
-    discount: bk.discount, total: bk.total, last4: bk.card_last4 });
+    items: bookingItems(bk), discount: bk.discount, total: bk.total, last4: bk.card_last4 });
   const snackReceipt = (od) => ({ no: od.order_no, at: od.created_at, items: od.items, discount: od.discount, total: od.total, last4: od.card_last4 });
 
   async function loadSettings() {
@@ -164,5 +176,5 @@ window.EROOM = (() => {
   }
   const seatCount = (scr) => seatRows(scr).reduce((a, r) => a + r.cells.filter((c) => c.t === 's').length, 0);
 
-  return { seatRows, seatCount, EROOM_LAYOUT, EROOM_OBSTRUCTED, sb, SUPABASE_URL, SUPABASE_KEY, esc, won, parts, todayKST, kstToISO, addDays, uuid, barcodeSVG, ticketHTML, receiptHTML, bookingReceipt, snackReceipt, loadSettings, RATING, posterHTML };
+  return { peopleText, seatRows, seatCount, EROOM_LAYOUT, EROOM_OBSTRUCTED, sb, SUPABASE_URL, SUPABASE_KEY, esc, won, parts, todayKST, kstToISO, addDays, uuid, barcodeSVG, ticketHTML, receiptHTML, bookingReceipt, snackReceipt, loadSettings, RATING, posterHTML };
 })();

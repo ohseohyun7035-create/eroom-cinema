@@ -263,7 +263,7 @@
       (D.movies.length ? `<div class="items">${D.movies.map((m) => {
         const r = RATING[m.rating] || RATING.ALL;
         return `<div class="item ${m.is_showing ? '' : 'off'}"><div class="poster">${posterHTML(m)}<span class="rate" style="background:${r.color}">${r.label}</span></div>
-          <div class="ib"><div class="in">${esc(m.title)}</div><div class="small muted">${won(m.price)}원 · ${m.running_min ? m.running_min + '분' : ''}</div>
+          <div class="ib"><div class="in">${esc(m.title)}</div><div class="small muted">성인 ${won(m.price)}원 · 어린이 ${won(m.child_price ?? m.price)}원${m.running_min ? ' · ' + m.running_min + '분' : ''}</div>
           <div>${m.is_showing ? '<span class="badge b-ok">상영 중</span>' : '<span class="badge b-off">상영 안 함</span>'}</div>
           <div class="ia"><button class="btn ghost sm" data-a="edit" data-id="${m.id}">수정</button><button class="btn ghost sm" data-a="toggle" data-id="${m.id}">${m.is_showing ? '숨기기' : '상영하기'}</button><button class="btn red sm" data-a="del" data-id="${m.id}">삭제</button></div></div></div>`;
       }).join('')}</div>` : '<div class="card empty-s">등록된 영화가 없어요.</div>');
@@ -287,7 +287,8 @@
       <div class="field"><label>영화 제목</label><input type="text" name="title" value="${esc(m.title || '')}" required maxlength="40"></div>
       <div class="field"><label>영화 소개</label><textarea name="description" maxlength="300">${esc(m.description || '')}</textarea></div>
       <div class="two"><div class="field"><label>관람 등급</label><select name="rating">${Object.entries(RATING).map(([k, r]) => `<option value="${k}" ${String(m.rating || 'ALL') === k ? 'selected' : ''}>${r.text}</option>`).join('')}</select></div>
-        <div class="field"><label>영화 가격 (1명)</label><input type="number" name="price" min="0" step="500" value="${m.price ?? 12000}" required></div></div>
+        <div class="field"><label>성인 가격</label><input type="number" name="price" min="0" step="500" value="${m.price ?? 12000}" required></div></div>
+      <div class="two"><div class="field"><label>어린이 가격</label><input type="number" name="child_price" min="0" step="500" value="${m.child_price ?? (m.price != null ? Math.max(m.price - 3000, 0) : 9000)}" required></div><div></div></div>
       <div class="two"><div class="field"><label>상영 시간(분)</label><input type="number" name="running_min" min="0" value="${m.running_min ?? ''}"></div>
         <div class="field"><label>포스터 대신 보일 색</label><input type="color" name="poster_color" value="${m.poster_color || '#2b4c7e'}" style="height:46px;width:100%"></div></div>
       <div class="two"><label class="check"><input type="checkbox" name="is_showing" ${m.is_showing !== false ? 'checked' : ''}> 학생 화면에 보이기(상영 중)</label>
@@ -299,7 +300,7 @@
       e.preventDefault();
       $('#msave').disabled = true;
       const f = new FormData(e.target);
-      const row = { title: f.get('title').trim(), description: f.get('description').trim(), rating: f.get('rating'), price: Number(f.get('price')) || 0,
+      const row = { title: f.get('title').trim(), description: f.get('description').trim(), rating: f.get('rating'), price: Number(f.get('price')) || 0, child_price: Number(f.get('child_price')) || 0,
         running_min: f.get('running_min') ? Number(f.get('running_min')) : null, poster_color: f.get('poster_color'), is_showing: !!f.get('is_showing'), sort: Number(f.get('sort')) || 0 };
       try {
         const file = $('#pf', box).files[0];
@@ -809,8 +810,8 @@
         <select id="hr" style="width:auto">${[['1', '오늘'], ['7', '최근 7일'], ['30', '최근 30일'], ['all', '전체']].map(([k, v]) => `<option value="${k}" ${H.range === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <select id="hs" style="width:auto"><option value="">모든 학생</option>${D.students.map((s) => `<option value="${s.id}" ${H.student === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
         <span style="margin-left:auto"><b>${paid.length}건</b> · 합계 <b>${won(sum)}원</b></span></div>
-      <div class="tw">${rows.length ? (H.tab === 'movie' ? `<table class="t"><tr><th>예매번호</th><th>결제 일시</th><th>학생</th><th>영화</th><th>상영</th><th>좌석</th><th>금액</th><th>영수증</th><th>상태</th><th></th></tr>${rows.map((b) => `<tr data-view="${b.id}" style="cursor:pointer">
-          <td>${esc(b.booking_no)}</td><td>${fmtFull(b.created_at)}</td><td><b>${esc(b.student_name)}</b></td><td>${esc(b.movie_title)}</td><td>${esc(b.screen_name)} ${fmt(b.starts_at)}</td><td>${esc(b.seats.join(', '))}</td><td>${won(b.total)}원</td>
+      <div class="tw">${rows.length ? (H.tab === 'movie' ? `<table class="t"><tr><th>예매번호</th><th>결제 일시</th><th>학생</th><th>영화</th><th>상영</th><th>인원</th><th>좌석</th><th>금액</th><th>영수증</th><th>상태</th><th></th></tr>${rows.map((b) => `<tr data-view="${b.id}" style="cursor:pointer">
+          <td>${esc(b.booking_no)}</td><td>${fmtFull(b.created_at)}</td><td><b>${esc(b.student_name)}</b></td><td>${esc(b.movie_title)}</td><td>${esc(b.screen_name)} ${fmt(b.starts_at)}</td><td>${E.peopleText(b)}</td><td>${esc(b.seats.join(', '))}</td><td>${won(b.total)}원</td>
           <td>${b.receipt_choice === 'yes' ? '<span class="badge b-blue">발급</span>' : b.receipt_choice === 'no' ? '<span class="badge b-off">미발급</span>' : '-'}</td>
           <td>${b.status === 'paid' ? '<span class="badge b-ok">결제 완료</span>' : '<span class="badge b-off">취소</span>'}</td>
           <td>${b.status === 'paid' ? `<button class="btn red sm" data-cancel="${b.id}">취소</button>` : ''}</td></tr>`).join('')}</table>`
