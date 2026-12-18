@@ -174,22 +174,21 @@
     seats() {
       const m = S.movie, p = parts(S.showtime.starts_at), mine = mySeats();
       return `<div class="seat-wrap">
-        <div class="seat-area" id="seatArea"><div class="screen-bar">SCREEN</div><div class="seat-grid" id="seatGrid">${seatGridHTML()}</div></div>
-        <div class="seat-side">
+        <div class="seat-area" id="seatArea"><div class="screen-bar">무대 · SCREEN</div><div class="seat-grid" id="seatGrid">${seatGridHTML()}</div></div>
+        <div class="seat-bar">
           <div class="legend">
-            <div class="lg"><i style="background:#fff;border:2px solid #b9b9c4"></i>선택 가능</div>
-            <div class="lg"><i style="background:var(--red)"></i>선택 좌석</div>
-            <div class="lg"><i style="background:#8e8e98"></i>예매 완료</div>
-            <div class="lg"><i style="background:var(--obstruct)"></i>시야가림석</div>
-            <div class="lg"><i style="background:#e6e6ea;border:2px dashed #c4c4cc"></i>선택 불가</div>
+            <span class="lg"><i style="background:#fff;border:2px solid #b9b9c4"></i>선택 가능</span>
+            <span class="lg"><i style="background:var(--red)"></i>선택 좌석</span>
+            <span class="lg"><i style="background:#8e8e98"></i>예매 완료</span>
+            <span class="lg"><i style="background:var(--obstruct)"></i>시야가림석</span>
+            <span class="lg"><i style="background:#e6e6ea;border:2px dashed #c4c4cc"></i>선택 불가</span>
           </div>
           <div class="sel-box">
             <div class="lbl">${esc(m.title)} · ${esc(S.screenSel.name)} · ${Number(p.m)}/${Number(p.d)} ${p.time}</div>
-            <div class="lbl" id="selCount">선택 좌석 (${mine.length}명)</div>
-            <div class="sel-seats" id="selSeats">${mine.length ? mine.join(', ') : '-'}</div>
-            <div class="timer" id="holdTimer" ${S.holdExp ? '' : 'style="display:none"'}></div>
-            <div class="sel-price" id="selPrice">${won(m.price * mine.length)}원</div>
+            <div class="sel-line"><span class="lbl" id="selCount">선택 좌석 ${mine.length}명</span><span class="sel-seats" id="selSeats">${mine.length ? mine.join(', ') : '-'}</span></div>
           </div>
+          <div class="timer" id="holdTimer" ${S.holdExp ? '' : 'style="display:none"'}></div>
+          <div class="sel-price" id="selPrice">${won(m.price * mine.length)}원</div>
           <button class="big-btn" data-act="toPay" ${mine.length ? '' : 'disabled'}>결제하기</button>
         </div></div>`;
     },
@@ -293,34 +292,28 @@
 
   /* ---------------- 좌석 ---------------- */
   function mySeats() { return (S.seatMap?.seats || []).filter((x) => x.s === 'mine').map((x) => x.c); }
-  function aisles(cols) { return cols >= 10 ? [2, cols - 2] : cols >= 6 ? [Math.floor(cols / 2)] : []; }
   function seatGridHTML() {
     const map = S.seatMap;
     if (!map) return loadingHTML;
-    const ai = aisles(map.cols);
-    let html = '';
-    for (let r = 1; r <= map.rows; r++) {
-      const L = String.fromCharCode(64 + r);
-      html += `<div class="seat-row"><span class="row-label">${L}</span>`;
-      for (let c = 1; c <= map.cols; c++) {
-        const code = L + c;
-        const st = map.seats[(r - 1) * map.cols + (c - 1)]?.s || 'locked';
-        html += `<button class="seat ${st}" data-act="seat" data-v="${code}" aria-label="${code}">${st === 'obstructed' ? '👁' : st === 'taken' ? '' : c}</button>`;
-        if (ai.includes(c)) html += '<span class="aisle"></span>';
-      }
-      html += `<span class="row-label">${L}</span></div>`;
-    }
-    return html;
+    const st = {}; map.seats.forEach((x) => (st[x.c] = x.s));
+    return window.EROOM.seatRows(map).map((row) => `<div class="seat-row"><span class="row-label">${row.label}</span>${row.cells.map((c) => {
+      if (c.t === 'a') return '<span class="aisle"></span>';
+      if (c.t === 'g') return '<span class="gap"></span>';
+      const s = st[c.code] || 'locked';
+      return `<button class="seat ${s}" data-act="seat" data-v="${c.code}" aria-label="${c.code}">${s === 'obstructed' ? '✕' : s === 'taken' ? '' : c.num}</button>`;
+    }).join('')}<span class="row-label">${row.label}</span></div>`).join('');
   }
   function sizeSeats() {
     const area = $('#seatArea'), grid = $('#seatGrid');
     if (!area || !grid || !S.seatMap) return;
-    const { rows, cols } = S.seatMap;
-    const units = cols + 2 + aisles(cols).length * 0.45, gap = 6;
-    const w = area.clientWidth - 20, h = area.clientHeight - 70;
-    const ss = Math.max(24, Math.min(62, Math.floor((w - gap * (cols + 3)) / units), Math.floor((h - gap * rows) / rows)));
+    const rows = window.EROOM.seatRows(S.seatMap);
+    const units = Math.max(...rows.map((r) => r.cells.reduce((a, c) => a + (c.t === 'a' ? 0.9 : 1), 0))) + 2;
+    const cellsPerRow = Math.max(...rows.map((r) => r.cells.length)) + 2;
+    const gap = 4;
+    const w = area.clientWidth - 24, h = area.clientHeight - 64;
+    const ss = Math.max(20, Math.min(60, Math.floor((w - gap * cellsPerRow) / units), Math.floor((h - gap * rows.length) / rows.length)));
     grid.style.setProperty('--ss', ss + 'px');
-    grid.style.setProperty('--sg', (ss > 44 ? 7 : 5) + 'px');
+    grid.style.setProperty('--sg', (ss > 40 ? 6 : 4) + 'px');
   }
   window.addEventListener('resize', () => { if (S.screen === 'seats') sizeSeats(); });
 
@@ -339,7 +332,7 @@
     if (!$('#selSeats')) return;
     $('#selSeats').textContent = mine.length ? mine.join(', ') : '-';
     $('#selPrice').textContent = won(S.movie.price * mine.length) + '원';
-    $('#selCount').textContent = `선택 좌석 (${mine.length}명)`;
+    $('#selCount').textContent = `선택 좌석 ${mine.length}명`;
     const btn = document.querySelector('[data-act="toPay"]'); if (btn) btn.disabled = !mine.length;
   }
 

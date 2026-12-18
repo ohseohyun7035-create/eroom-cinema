@@ -118,12 +118,13 @@ table.t td.row .btn{margin:2px 0 2px 4px}
 .tool.on{border-color:var(--navy);background:var(--navy);color:#fff}
 .tool i{width:18px;height:18px;border-radius:4px;display:inline-block}
 .seat-board{background:#f6f6f8;border:1px solid var(--line);border-radius:18px;padding:16px;overflow:auto}
-.screen-line{width:70%;margin:0 auto 14px;text-align:center;color:#fff;background:linear-gradient(#5b5b66,#2c2c33);border-radius:6px 6px 30% 30%/6px 6px 14px 14px;font-weight:900;letter-spacing:8px;padding:4px 0 7px;font-size:13px}
-.srow{display:flex;gap:5px;justify-content:center;margin-bottom:5px}
-.slabel{width:30px;color:#6e6e78;font-weight:900;display:grid;place-items:center;border:0;background:none;font-size:15px;border-radius:6px}
+.screen-line{width:70%;margin:0 auto 14px;text-align:center;color:#fff;background:linear-gradient(#5b5b66,#2c2c33);border-radius:6px 6px 30% 30%/6px 6px 14px 14px;font-weight:900;letter-spacing:3px;padding:4px 0 7px;font-size:13px}
+.srow{display:flex;gap:3px;width:max-content;margin:0 auto 3px}
+.slabel{width:26px;flex:none;color:#6e6e78;font-weight:900;display:grid;place-items:center;border:0;background:none;font-size:15px;border-radius:6px}
 button.slabel:hover{background:#e6e6ea}
-.saisle{width:14px}
-.s{width:38px;height:36px;border-radius:7px 7px 5px 5px;border:2px solid #b9b9c4;background:#fff;color:#333;font-size:12px;font-weight:800;padding:0;position:relative;overflow:hidden;line-height:1.05}
+.saisle{width:22px}
+.sgap{width:27px;height:27px;flex:none}
+.s{width:27px;height:27px;flex:none;font-size:11px!important;border-radius:7px 7px 5px 5px;border:2px solid #b9b9c4;background:#fff;color:#333;font-size:12px;font-weight:800;padding:0;position:relative;overflow:hidden;line-height:1.05}
 .s.obstructed{background:var(--purple);border-color:#7e62bd;color:#fff}
 .s.closed{background:#e6e6ea;border:2px dashed #c4c4cc;color:#a5a5ad}
 .s.stu{background:#2f8a6b;border-color:#2f8a6b;color:#fff}

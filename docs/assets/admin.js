@@ -323,7 +323,7 @@
     const mv = (id) => (D.movies.find((m) => m.id === id) || {}).title || '(삭제된 영화)';
     el.innerHTML = head('🕒 상영관 및 상영 시간', '상영관을 만들고, 영화별·상영관별로 날짜와 시간을 정해요.') + `
       <div class="card"><h2>🚪 상영관 <button class="btn gold sm" data-a="addScreen" style="margin-left:auto">＋ 상영관 추가</button></h2>
-        ${D.screens.length ? `<table class="t"><tr><th>이름</th><th>좌석</th><th>순서</th><th></th></tr>${D.screens.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${s.rows}열 × ${s.cols}석 = ${s.rows * s.cols}석</td><td>${s.sort}</td>
+        ${D.screens.length ? `<table class="t"><tr><th>이름</th><th>좌석</th><th>순서</th><th></th></tr>${D.screens.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${s.layout ? `EROOM 배치도 (${s.layout.length}열)` : `${s.rows}열 × ${s.cols}석`} · 총 ${E.seatCount(s)}석</td><td>${s.sort}</td>
           <td class="row end"><button class="btn ghost sm" data-a="editScreen" data-id="${s.id}">수정</button><button class="btn red sm" data-a="delScreen" data-id="${s.id}">삭제</button></td></tr>`).join('')}</table>` : '<div class="empty-s">상영관이 없어요.</div>'}
       </div>
       <div class="card"><h2>🗓️ 상영 시간표 <button class="btn gold sm" data-a="addShow" style="margin-left:auto">＋ 상영 시간 추가</button></h2>
@@ -366,18 +366,43 @@
     };
   };
   function screenForm(s = {}) {
-    const box = openModal(`<h3>${s.id ? '상영관 수정' : '상영관 추가'}</h3>
+    const isNew = !s.id;
+    const curType = s.id ? (s.layout ? 'eroom' : 'rect') : 'eroom';
+    const box = openModal(`<h3>${isNew ? '상영관 추가' : '상영관 수정'}</h3>
       <div class="field"><label>상영관 이름</label><input type="text" id="sn" value="${esc(s.name || `${D.screens.length + 1}관`)}"></div>
-      <div class="two"><div class="field"><label>열 수 (A~)</label><input type="number" id="sr" min="1" max="15" value="${s.rows || 10}"></div>
-      <div class="field"><label>한 열의 좌석 수</label><input type="number" id="sc" min="1" max="20" value="${s.cols || 12}"></div></div>
+      <div class="field"><label>좌석 배치</label><select id="st">
+        <option value="eroom" ${curType === 'eroom' ? 'selected' : ''}>EROOM 배치도 (A~M열, 무대 쪽 A열 · 왼쪽 14석 | 오른쪽 13석, 329석)</option>
+        <option value="rect" ${curType === 'rect' ? 'selected' : ''}>직사각형 (열 수 × 좌석 수 직접 입력)</option></select></div>
+      <div class="two" id="rectBox"><div class="field"><label>열 수 (A~)</label><input type="number" id="sr" min="1" max="15" value="${s.layout ? 10 : s.rows || 10}"></div>
+      <div class="field"><label>한 열의 좌석 수</label><input type="number" id="sc" min="1" max="20" value="${s.layout ? 12 : s.cols || 12}"></div></div>
       <div class="field"><label>보이는 순서</label><input type="number" id="so" value="${s.sort ?? D.screens.length + 1}"></div>
-      <p class="small muted">기본은 A~J열, 1~12번 (120석)이에요.</p>
+      <p class="small muted" id="stHint"></p>
       <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="ss">저장</button></div>`);
+    const sync = () => {
+      const t = $('#st', box).value;
+      $('#rectBox', box).style.display = t === 'rect' ? '' : 'none';
+      $('#stHint', box).textContent = t === 'eroom' ? 'EROOM 배치도를 고르면 회색 X 자리(44석)가 시야가림석으로 자동 지정돼요.' : '';
+    };
+    $('#st', box).onchange = sync; sync();
     $('[data-x]', box).onclick = closeModal;
     $('#ss', box).onclick = async () => {
-      const row = { name: $('#sn').value.trim() || '상영관', rows: Math.min(15, Math.max(1, Number($('#sr').value) || 10)), cols: Math.min(20, Math.max(1, Number($('#sc').value) || 12)), sort: Number($('#so').value) || 0 };
-      if (s.id) await must(sb.from('screens').update(row).eq('id', s.id), '저장했어요.');
-      else await must(sb.from('screens').insert(row), '상영관을 추가했어요.');
+      const t = $('#st', box).value;
+      const row = { name: $('#sn').value.trim() || '상영관', sort: Number($('#so').value) || 0 };
+      if (t === 'eroom') Object.assign(row, { layout: E.EROOM_LAYOUT, rows: 13, cols: 27 });
+      else Object.assign(row, { layout: null, rows: Math.min(15, Math.max(1, Number($('#sr').value) || 10)), cols: Math.min(20, Math.max(1, Number($('#sc').value) || 12)) });
+      const layoutChanged = isNew || t !== curType || (t === 'rect' && (row.rows !== s.rows || row.cols !== s.cols));
+      if (!isNew && layoutChanged && !(await confirmBox('좌석 배치 바꾸기', '좌석 배치를 바꾸면 이 상영관의 시야가림석·선택 불가·학생 전용 좌석 설정이 처음 상태로 돌아가요. 이미 예매된 좌석 번호는 그대로 남아요. 바꿀까요?', '바꾸기'))) return;
+      let id = s.id;
+      if (s.id) await must(sb.from('screens').update(row).eq('id', s.id));
+      else id = (await must(sb.from('screens').insert(row).select().single())).id;
+      if (layoutChanged) {
+        if (!isNew) {
+          await must(sb.from('seat_settings').delete().eq('screen_id', id));
+          await must(sb.from('student_seats').delete().eq('screen_id', id));
+        }
+        if (t === 'eroom') await must(sb.from('seat_settings').upsert(E.EROOM_OBSTRUCTED.map((c) => ({ screen_id: id, seat_code: c, kind: 'obstructed' }))));
+      }
+      toast(isNew ? '상영관을 추가했어요.' : '저장했어요.');
       closeModal(); await loadBase(); show();
     };
   }
@@ -440,17 +465,17 @@
     const myStudents = D.students;
     if (SEATS.tool === 'student' && !SEATS.student && myStudents.length) SEATS.student = (myStudents.find((s) => s.teacher_id === ME.id) || myStudents[0]).id;
     const selCount = SEATS.student ? (assigned || []).filter((a) => a.student_id === SEATS.student).length : 0;
-    const ai = scr.cols >= 10 ? [2, scr.cols - 2] : scr.cols >= 6 ? [Math.floor(scr.cols / 2)] : [];
-
     let grid = '';
-    for (let r = 1; r <= scr.rows; r++) {
-      const L = String.fromCharCode(64 + r);
+    for (const row of E.seatRows(scr)) {
+      const L = row.label;
       grid += `<div class="srow"><button class="slabel" data-row="${L}" title="${L}열 전체에 적용">${L}</button>`;
-      for (let c = 1; c <= scr.cols; c++) {
-        const code = L + c;
-        let cls = '', label = c, style = '';
-        if (kind[code] === 'obstructed') { cls = 'obstructed'; label = '👁'; }
-        else if (kind[code] === 'closed') { cls = 'closed'; label = '✕'; }
+      for (const cell of row.cells) {
+        if (cell.t === 'a') { grid += '<span class="saisle"></span>'; continue; }
+        if (cell.t === 'g') { grid += '<span class="sgap"></span>'; continue; }
+        const code = cell.code;
+        let cls = '', label = cell.num, style = '';
+        if (kind[code] === 'obstructed') { cls = 'obstructed'; label = '✕'; }
+        else if (kind[code] === 'closed') { cls = 'closed'; label = '—'; }
         else if (owners[code]) {
           const o = owners[code];
           if (SEATS.tool === 'student' && SEATS.student) cls = o.includes(SEATS.student) ? 'stu-me' : 'stu-other';
@@ -458,7 +483,6 @@
           label = esc(sName(o[0]).slice(0, 2)) + (o.length > 1 ? '+' : '');
         }
         grid += `<button class="s ${cls}" data-seat="${code}" style="${style}" title="${code}${owners[code] ? ' · ' + owners[code].map(sName).join(', ') : ''}">${label}</button>`;
-        if (ai.includes(c)) grid += '<span class="saisle"></span>';
       }
       grid += `<button class="slabel" data-row="${L}">${L}</button></div>`;
     }
@@ -477,8 +501,8 @@
         <span>이 학생이 고를 수 있는 좌석: <b>${selCount ? selCount + '석' : '정하지 않음 (공통 좌석 모두 가능)'}</b></span>
         ${selCount ? '<button class="btn red sm" data-a="clearStu">이 학생 지정 모두 지우기</button>' : ''}</div>
         <p class="small muted" style="margin-top:-4px">좌석을 누를 때마다 이 학생 전용으로 넣었다 뺐다 해요. 전용 좌석이 하나라도 있으면 이 학생 카드로는 그 좌석만 결제돼요. 다른 학생이 그 좌석을 고르면 결제할 때 ‘선택할 수 없는 좌석’으로 막혀요.</p>` : ''}
-      <div class="seat-board"><div class="screen-line">SCREEN</div>${grid}</div>
-      <div class="legend-s"><span><i style="background:#fff;border:2px solid #b9b9c4"></i>공통 좌석 (모든 학생)</span><span><i style="background:var(--purple)"></i>시야가림석</span><span><i style="background:#e6e6ea;border:2px dashed #c4c4cc"></i>선택 불가</span><span><i style="background:#2f8a6b"></i>학생 전용 (이름 표시)</span></div>
+      <div class="seat-board"><div class="screen-line">무대 · SCREEN</div>${grid}</div>
+      <div class="legend-s"><span><i style="background:#fff;border:2px solid #b9b9c4"></i>공통 좌석 (모든 학생)</span><span><i style="background:var(--purple)"></i>시야가림석 (✕)</span><span><i style="background:#e6e6ea;border:2px dashed #c4c4cc"></i>선택 불가</span><span><i style="background:#2f8a6b"></i>학생 전용 (이름 표시)</span></div>
       <div style="margin-top:12px">${studentSummary}</div></div>`;
 
     $('#scrSel').onchange = (e) => { SEATS.screen = e.target.value; seatLayout(pane); };
@@ -493,7 +517,7 @@
       const seat = e.target.closest('[data-seat]'), row = e.target.closest('[data-row]');
       let codes = [];
       if (seat) codes = [seat.dataset.seat];
-      else if (row) for (let c = 1; c <= scr.cols; c++) codes.push(row.dataset.row + c);
+      else if (row) codes = (E.seatRows(scr).find((x) => x.label === row.dataset.row) || { cells: [] }).cells.filter((c) => c.t === 's').map((c) => c.code);
       if (!codes.length) return;
       busyEditing = true;
       try {
@@ -541,18 +565,18 @@
       ]);
       const L = {}; (locks || []).forEach((l) => (L[l.seat_code] = l));
       const kind = {}; (settings || []).forEach((s) => (kind[s.seat_code] = s.kind));
-      const ai = scr.cols >= 10 ? [2, scr.cols - 2] : scr.cols >= 6 ? [Math.floor(scr.cols / 2)] : [];
-      board = `<div class="seat-board"><div class="screen-line">SCREEN</div>`;
-      for (let r = 1; r <= scr.rows; r++) {
-        const R = String.fromCharCode(64 + r);
+      board = `<div class="seat-board"><div class="screen-line">무대 · SCREEN</div>`;
+      for (const row of E.seatRows(scr)) {
+        const R = row.label;
         board += `<div class="srow"><span class="slabel">${R}</span>`;
-        for (let c = 1; c <= scr.cols; c++) {
-          const code = R + c, l = L[code];
-          let cls = kind[code] || '', label = kind[code] === 'obstructed' ? '👁' : kind[code] === 'closed' ? '✕' : c;
+        for (const cell of row.cells) {
+          if (cell.t === 'a') { board += '<span class="saisle"></span>'; continue; }
+          if (cell.t === 'g') { board += '<span class="sgap"></span>'; continue; }
+          const code = cell.code, l = L[code];
+          let cls = kind[code] || '', label = kind[code] === 'obstructed' ? '✕' : kind[code] === 'closed' ? '—' : cell.num;
           if (l) { cls = l.status === 'booked' ? 'booked' : 'held'; label = esc((l.student_name || '').slice(0, 2)); }
           if (SEATS.moving && SEATS.moving.seat === code) cls += ' pick';
           board += `<button class="s ${cls}" data-bseat="${code}" title="${code}${l ? ' · ' + esc(l.student_name || '') : ''}">${label}</button>`;
-          if (ai.includes(c)) board += '<span class="saisle"></span>';
         }
         board += `<span class="slabel">${R}</span></div>`;
       }

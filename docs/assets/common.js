@@ -131,5 +131,38 @@ window.EROOM = (() => {
     ? `<img src="${esc(m.poster_url)}" alt="${esc(m.title)} 포스터" loading="lazy">`
     : `<div class="poster-fallback" style="background:linear-gradient(160deg, ${esc(m.poster_color || '#2b4c7e')}, #0b1226)"><span class="pf-icon">🎬</span><span class="pf-title">${esc(m.title)}</span></div>`;
 
-  return { sb, SUPABASE_URL, SUPABASE_KEY, esc, won, parts, todayKST, kstToISO, addDays, uuid, barcodeSVG, ticketHTML, receiptHTML, bookingReceipt, snackReceipt, loadSettings, RATING, posterHTML };
+  /* ---------- 좌석 배치 ----------
+     layout 글자: S = 좌석, _ = 빈칸, | = 통로. 좌석 번호는 줄마다 왼쪽부터 1, 2, 3…
+     layout 이 없으면 rows × cols 직사각형(통로 자동) */
+  const EROOM_LAYOUT = [
+    'SSSSSSSSSSSSSS|SSSSSSSSSSSSS', 'SSSSSSSSSSSSSS|SSSSSSSSSSSSS',
+    '___SSSSSSSSSSS|SSSSSSSSSSSSS', '___SSSSSSSSSSS|SSSSSSSSSSSSS',
+    'SSSSSSSSSSSSSS|SSSSSSSSSSSSS', 'SSSSSSSSSSSSSS|SSSSSSSSSSSSS', 'SSSSSSSSSSSSSS|SSSSSSSSSSSSS',
+    'SSSSSSSSSSSSSS|SSSSSSSSSSSSS', 'SSSSSSSSSSSSSS|SSSSSSSSSSSSS', 'SSSSSSSSSSSSSS|SSSSSSSSSSSSS',
+    'SSSSSSSSSSSSSS|SSSSSSSSSSSSS', '___SSSSSSSSSSS|_____SSSSSSSS', '___SSSSSSSSSSS|_____SSSSSSSS'];
+  const EROOM_OBSTRUCTED = ['F14', 'G13', 'G14', 'H12', 'H13', 'H14', 'I11', 'I12', 'I13', 'I14', 'I15', 'I16',
+    'J10', 'J11', 'J12', 'J13', 'J14', 'J15', 'J16', 'K8', 'K9', 'K10', 'K11', 'K12', 'K13', 'K14', 'K15', 'K16',
+    'L4', 'L5', 'L6', 'L7', 'L8', 'L9', 'L10', 'L11', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11'];
+  function seatRows(scr) {
+    const out = [];
+    if (scr.layout && scr.layout.length) {
+      scr.layout.forEach((line, i) => {
+        const L = String.fromCharCode(65 + i);
+        let k = 0;
+        const cells = [...line].map((ch) => ch === 'S' ? { t: 's', num: ++k, code: L + k } : ch === '|' ? { t: 'a' } : { t: 'g' });
+        out.push({ label: L, cells });
+      });
+      return out;
+    }
+    const cols = scr.cols, ai = cols >= 10 ? [2, cols - 2] : cols >= 6 ? [Math.floor(cols / 2)] : [];
+    for (let r = 1; r <= scr.rows; r++) {
+      const L = String.fromCharCode(64 + r), cells = [];
+      for (let c = 1; c <= cols; c++) { cells.push({ t: 's', num: c, code: L + c }); if (ai.includes(c)) cells.push({ t: 'a' }); }
+      out.push({ label: L, cells });
+    }
+    return out;
+  }
+  const seatCount = (scr) => seatRows(scr).reduce((a, r) => a + r.cells.filter((c) => c.t === 's').length, 0);
+
+  return { seatRows, seatCount, EROOM_LAYOUT, EROOM_OBSTRUCTED, sb, SUPABASE_URL, SUPABASE_KEY, esc, won, parts, todayKST, kstToISO, addDays, uuid, barcodeSVG, ticketHTML, receiptHTML, bookingReceipt, snackReceipt, loadSettings, RATING, posterHTML };
 })();
