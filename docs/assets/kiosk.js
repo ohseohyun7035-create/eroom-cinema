@@ -508,7 +508,7 @@
         S.card = '';
         if (data.code === 'hold_expired') return holdExpired();
         if (data.code === 'seat_not_allowed') {
-          msgModal('❌', '결제 실패', `선택할 수 없는 좌석입니다. (${esc((data.seats || []).join(', '))})<br>좌석을 다시 선택해 주세요.`, '<button class="big-btn" data-act="reseat">좌석 다시 선택</button>');
+          msgModal('❌', '결제 실패', `우리 반 좌석이 아닙니다. (${esc((data.seats || []).join(', '))})<br>우리 반 좌석을 다시 선택해 주세요.`, '<button class="big-btn" data-act="reseat">좌석 다시 선택</button>');
           beep('bad'); return;
         }
         msgModal('❌', '결제 실패', esc(PAY_MSG[data.code] || '결제에 실패했습니다.'), '<button class="big-btn" data-act="closeModal">확인</button>');
