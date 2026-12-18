@@ -176,7 +176,7 @@
       <div class="brand"><div class="mk">E</div><div><b>EROOM CINEMA</b><small>교사 관리자</small></div></div>
       ${MENU.map(([k, i, l, adm]) => `<button class="nav" data-nav="${k}"><span class="ni">${i}</span>${l}${adm ? '<span class="lock">관리자</span>' : ''}</button>`).join('')}
       <div class="side-foot"><div class="me">👩‍🏫 ${esc(ME.display_name)} ${ME.is_admin ? '<span class="badge b-wait">관리자</span>' : ''}</div>
-        <a href="../" target="_blank" style="color:#c9d2ea">🖥️ 학생 키오스크 열기</a>
+        <a href="../" target="_blank" style="color:var(--gold)">🖥️ 학생 키오스크 열기</a>
         <button class="btn ghost sm" data-act="logout">로그아웃</button></div>
     </aside><main class="content"><div class="mobile-me"><span>👩‍🏫 ${esc(ME.display_name)}</span><span><a href="../" target="_blank">키오스크</a> · <a href="#" data-act="logout">로그아웃</a></span></div><div id="page"></div></main></div>`;
     if (!startApp.bound) {
@@ -468,17 +468,17 @@
         <span class="muted small">무엇으로 바꿀지 고른 뒤 좌석을 누르세요. 열 이름(A, B…)을 누르면 한 줄 전체가 바뀌어요.</span></div>
       <div class="seat-tools">
         <button class="tool ${SEATS.tool === 'obstructed' ? 'on' : ''}" data-tool="obstructed"><i style="background:var(--purple)"></i>시야가림석</button>
-        <button class="tool ${SEATS.tool === 'closed' ? 'on' : ''}" data-tool="closed"><i style="background:#1c2440;border:2px dashed #46557f"></i>선택 불가(닫기)</button>
-        <button class="tool ${SEATS.tool === 'student' ? 'on' : ''}" data-tool="student"><i style="background:var(--gold)"></i>학생 전용 좌석</button>
-        <button class="tool ${SEATS.tool === 'common' ? 'on' : ''}" data-tool="common"><i style="background:#3d5a99"></i>공통 좌석으로 되돌리기</button>
+        <button class="tool ${SEATS.tool === 'closed' ? 'on' : ''}" data-tool="closed"><i style="background:#e6e6ea;border:2px dashed #c4c4cc"></i>선택 불가(닫기)</button>
+        <button class="tool ${SEATS.tool === 'student' ? 'on' : ''}" data-tool="student"><i style="background:#f6b93b"></i>학생 전용 좌석</button>
+        <button class="tool ${SEATS.tool === 'common' ? 'on' : ''}" data-tool="common"><i style="background:#fff;border:2px solid #b9b9c4"></i>공통 좌석으로 되돌리기</button>
       </div>
-      ${SEATS.tool === 'student' ? `<div class="row" style="margin-bottom:12px;background:#fff8e6;padding:10px 12px;border-radius:12px">
+      ${SEATS.tool === 'student' ? `<div class="row" style="margin-bottom:12px;background:#fdecec;padding:10px 12px;border-radius:12px">
         <b>학생</b><select id="stuSel" style="width:auto">${myStudents.map((s) => `<option value="${s.id}" ${s.id === SEATS.student ? 'selected' : ''}>${esc(s.avatar)} ${esc(s.name)} (${esc(tName(s.teacher_id))})</option>`).join('')}</select>
         <span>이 학생이 고를 수 있는 좌석: <b>${selCount ? selCount + '석' : '정하지 않음 (공통 좌석 모두 가능)'}</b></span>
         ${selCount ? '<button class="btn red sm" data-a="clearStu">이 학생 지정 모두 지우기</button>' : ''}</div>
-        <p class="small muted" style="margin-top:-4px">좌석을 누를 때마다 이 학생 전용으로 넣었다 뺐다 해요. 전용 좌석이 하나라도 있으면 이 학생은 그 좌석만 고를 수 있고, 다른 학생은 그 좌석을 고를 수 없어요.</p>` : ''}
+        <p class="small muted" style="margin-top:-4px">좌석을 누를 때마다 이 학생 전용으로 넣었다 뺐다 해요. 전용 좌석이 하나라도 있으면 이 학생 카드로는 그 좌석만 결제돼요. 다른 학생이 그 좌석을 고르면 결제할 때 ‘선택할 수 없는 좌석’으로 막혀요.</p>` : ''}
       <div class="seat-board"><div class="screen-line">SCREEN</div>${grid}</div>
-      <div class="legend-s"><span><i style="background:#3d5a99"></i>공통 좌석 (모든 학생)</span><span><i style="background:var(--purple)"></i>시야가림석</span><span><i style="background:#1c2440;border:2px dashed #46557f"></i>선택 불가</span><span><i style="background:#2f8a6b"></i>학생 전용 (이름 표시)</span></div>
+      <div class="legend-s"><span><i style="background:#fff;border:2px solid #b9b9c4"></i>공통 좌석 (모든 학생)</span><span><i style="background:var(--purple)"></i>시야가림석</span><span><i style="background:#e6e6ea;border:2px dashed #c4c4cc"></i>선택 불가</span><span><i style="background:#2f8a6b"></i>학생 전용 (이름 표시)</span></div>
       <div style="margin-top:12px">${studentSummary}</div></div>`;
 
     $('#scrSel').onchange = (e) => { SEATS.screen = e.target.value; seatLayout(pane); };
@@ -556,7 +556,7 @@
         }
         board += `<span class="slabel">${R}</span></div>`;
       }
-      board += `</div><div class="legend-s"><span><i style="background:#e05b5b"></i>예매 완료</span><span><i style="background:#e3a23b"></i>학생이 고르는 중(임시)</span><span><i style="background:#3d5a99"></i>빈 좌석</span></div>`;
+      board += `</div><div class="legend-s"><span><i style="background:#e3262f"></i>예매 완료</span><span><i style="background:#f6b93b"></i>학생이 고르는 중(임시)</span><span><i style="background:#fff;border:2px solid #b9b9c4"></i>빈 좌석</span></div>`;
       const booked = (locks || []).filter((l) => l.status === 'booked');
       const byBk = {}; booked.forEach((l) => { (byBk[l.booking_id] = byBk[l.booking_id] || { no: l.booking_no, name: l.student_name, seats: [] }).seats.push(l.seat_code); });
       list = Object.entries(byBk).length ? `<table class="t" style="margin-top:14px"><tr><th>예매번호</th><th>학생</th><th>좌석</th><th></th></tr>${Object.entries(byBk).map(([id, b]) => `<tr><td>${esc(b.no)}</td><td>${esc(b.name)}</td><td>${esc(b.seats.join(', '))}</td><td class="row end"><button class="btn red sm" data-cancel="${id}">예매 취소</button></td></tr>`).join('')}</table>` : '<p class="muted">아직 예매된 좌석이 없어요.</p>';
@@ -566,7 +566,7 @@
         <input type="date" id="bd" value="${SEATS.date}" style="width:auto">
         <select id="bs" style="width:auto">${shows.map((s) => `<option value="${s.id}" ${s.id === SEATS.showtime ? 'selected' : ''}>${parts(s.starts_at).time} · ${esc((D.movies.find((m) => m.id === s.movie_id) || {}).title || '')} · ${esc((D.screens.find((x) => x.id === s.screen_id) || {}).name || '')}</option>`).join('')}</select>
         <button class="btn ghost sm" data-a="reload">🔄 새로고침</button></div>
-      ${SEATS.moving ? `<div class="row" style="background:#fff8e6;padding:10px;border-radius:12px;margin-bottom:10px"><b>${esc(SEATS.moving.seat)}</b> 좌석을 옮길 빈자리를 누르세요. <button class="btn ghost sm" data-a="cancelMove">그만두기</button></div>` : '<p class="small muted" style="margin-top:0">예매된 좌석(빨강)을 누르면 예매를 취소하거나 다른 자리로 옮길 수 있어요.</p>'}
+      ${SEATS.moving ? `<div class="row" style="background:#fdecec;padding:10px;border-radius:12px;margin-bottom:10px"><b>${esc(SEATS.moving.seat)}</b> 좌석을 옮길 빈자리를 누르세요. <button class="btn ghost sm" data-a="cancelMove">그만두기</button></div>` : '<p class="small muted" style="margin-top:0">예매된 좌석(빨강)을 누르면 예매를 취소하거나 다른 자리로 옮길 수 있어요.</p>'}
       ${board}${list}</div>`;
     $('#bd').onchange = (e) => { SEATS.date = e.target.value || todayKST(); SEATS.showtime = null; SEATS.moving = null; seatBooked(pane); };
     if ($('#bs')) $('#bs').onchange = (e) => { SEATS.showtime = e.target.value; SEATS.moving = null; seatBooked(pane); };
@@ -609,14 +609,14 @@
     const cc = {}; (cards || []).filter((c) => c.active).forEach((c) => (cc[c.student_id] = (cc[c.student_id] || 0) + 1));
     const sc = {}; (seats || []).forEach((s) => (sc[s.student_id] = (sc[s.student_id] || 0) + 1));
     const list = D.students.filter((s) => stuFilter === 'all' || (stuFilter === 'mine' ? s.teacher_id === ME.id : s.teacher_id === stuFilter));
-    el.innerHTML = head('🧒 학생 관리', '학생은 키오스크 첫 화면에서 자기 이름을 눌러 이용해요. 담당 교사를 정해 두면 반별로 나눠 보여요.', '<button class="btn gold" data-a="add">＋ 학생 등록</button>') + `
+    el.innerHTML = head('🧒 학생 관리', '학생은 이름을 고르지 않고, 결제할 때 넣는 멤버십 카드 번호로 확인돼요. 카드를 꼭 연결해 주세요.', '<button class="btn gold" data-a="add">＋ 학생 등록</button>') + `
       <div class="tabs-s"><button data-f="mine" class="${stuFilter === 'mine' ? 'on' : ''}">내 학생</button><button data-f="all" class="${stuFilter === 'all' ? 'on' : ''}">전체 학생</button>
       ${D.teachers.filter((t) => t.id !== ME.id).map((t) => `<button data-f="${t.id}" class="${stuFilter === t.id ? 'on' : ''}">${esc(t.display_name)} 선생님</button>`).join('')}</div>
       <div class="card tw">${list.length ? `<table class="t"><tr><th></th><th>이름</th><th>담당 교사</th><th>멤버십 카드</th><th>전용 좌석</th><th>메모</th><th>상태</th><th></th></tr>${list.map((s) => `<tr>
         <td style="font-size:28px">${esc(s.avatar)}</td><td><b>${esc(s.name)}</b></td><td>${esc(tName(s.teacher_id))}</td>
         <td>${cc[s.id] ? `<span class="badge b-ok">${cc[s.id]}장</span>` : '<span class="badge b-bad">없음</span>'}</td>
         <td>${sc[s.id] ? `<span class="badge b-blue">${sc[s.id]}석</span>` : '<span class="muted small">공통 좌석</span>'}</td>
-        <td class="small muted">${esc(s.note || '')}</td><td>${s.active ? '<span class="badge b-ok">사용</span>' : '<span class="badge b-off">숨김</span>'}</td>
+        <td class="small muted">${esc(s.note || '')}</td><td>${s.active ? '<span class="badge b-ok">사용</span>' : '<span class="badge b-off">사용 안 함</span>'}</td>
         <td class="row end"><button class="btn ghost sm" data-a="seat" data-id="${s.id}">좌석 범위</button><button class="btn ghost sm" data-a="card" data-id="${s.id}">카드</button><button class="btn ghost sm" data-a="edit" data-id="${s.id}">수정</button><button class="btn red sm" data-a="del" data-id="${s.id}">삭제</button></td></tr>`).join('')}</table>`
         : '<div class="empty-s">학생이 없어요. ‘학생 등록’을 눌러 추가해 주세요.</div>'}</div>`;
     el.onclick = async (e) => {
@@ -628,7 +628,7 @@
       if (b.dataset.a === 'seat') { SEATS.tab = 'layout'; SEATS.tool = 'student'; SEATS.student = s.id; PAGE = 'seats'; location.hash = 'seats'; show(); }
       if (b.dataset.a === 'card') cardForm(s.id);
       if (b.dataset.a === 'del') {
-        if (!(await confirmBox('학생 삭제', `${esc(s.name)} 학생을 삭제할까요?<br>카드와 전용 좌석 설정도 지워져요. 지난 예매·구매 기록은 이름으로 남아요.<br><span class="small muted">잠시 안 보이게만 하려면 ‘수정’에서 ‘키오스크에 보이기’를 끄세요.</span>`, '삭제'))) return;
+        if (!(await confirmBox('학생 삭제', `${esc(s.name)} 학생을 삭제할까요?<br>카드와 전용 좌석 설정도 지워져요. 지난 예매·구매 기록은 이름으로 남아요.<br><span class="small muted">잠시 쓰지 않게만 하려면 ‘수정’에서 ‘사용’을 끄세요.</span>`, '삭제'))) return;
         await must(sb.from('students').delete().eq('id', s.id), '삭제했어요.'); await loadBase(); show();
       }
     };
@@ -640,7 +640,7 @@
       <div class="two"><div class="field"><label>담당 교사</label><select name="teacher_id">${D.teachers.map((t) => `<option value="${t.id}" ${(s.teacher_id || ME.id) === t.id ? 'selected' : ''}>${esc(t.display_name)}</option>`).join('')}</select></div>
       <div class="field"><label>보이는 순서</label><input type="number" name="sort" value="${s.sort ?? 0}"></div></div>
       <div class="field"><label>개별 이용 메모 (교사만 봐요)</label><input type="text" name="note" value="${esc(s.note || '')}" placeholder="예: 통로 쪽 좌석 선호, 소리 안내 필요"></div>
-      <label class="check"><input type="checkbox" name="active" ${s.active !== false ? 'checked' : ''}> 키오스크에 보이기</label>
+      <label class="check"><input type="checkbox" name="active" ${s.active !== false ? 'checked' : ''}> 사용 (이 학생 카드로 결제 가능)</label>
       ${s.id ? '' : '<p class="small muted">등록한 뒤 ‘카드’ 버튼으로 멤버십 카드를 연결해 주세요. 카드가 있어야 결제할 수 있어요.</p>'}
       <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit">저장</button></div></form>`);
     bindEmoji(box, '[name=avatar]');
