@@ -724,12 +724,12 @@
 
   /* ---------- 7. 스낵 관리 ---------- */
   PAGES.snacks = async (el) => {
-    el.innerHTML = head('🍿 스낵 관리', '세트·팝콘·음료 메뉴를 등록해요. ‘판매 안 함’으로 두면 학생 화면에 보이지 않아요.', '<button class="btn gold" data-a="add">＋ 상품 등록</button>') +
+    el.innerHTML = head('🍿 스낵 관리', '세트·팝콘·음료 메뉴를 등록해요. 세부 메뉴(맛·종류)를 적으면 학생이 담을 때 고르게 돼요.', '<button class="btn gold" data-a="add">＋ 상품 등록</button>') +
       ['set', 'popcorn', 'drink'].map((cat) => {
         const list = D.snacks.filter((s) => s.category === cat);
         return `<div class="card"><h2>${CAT[cat]} <span class="muted small">${list.length}개</span></h2>${list.length ? `<div class="items">${list.map((s) => `<div class="item ${s.on_sale ? '' : 'off'}">
           <div class="ph">${s.photo_url ? `<img src="${esc(s.photo_url)}">` : esc(s.emoji)}</div>
-          <div class="ib"><div class="in">${esc(s.name)}</div><div><b>${won(s.price)}원</b></div><div>${s.on_sale ? '<span class="badge b-ok">판매 중</span>' : '<span class="badge b-off">판매 안 함</span>'}</div>
+          <div class="ib"><div class="in">${esc(s.name)}</div><div><b>${won(s.price)}원</b></div>${(s.options || []).map((g) => `<div class="small muted">${esc(g.name)}: ${g.choices.map((c) => esc(c.name)).join(', ')}</div>`).join('')}<div>${s.on_sale ? '<span class="badge b-ok">판매 중</span>' : '<span class="badge b-off">판매 안 함</span>'}</div>
           <div class="ia"><button class="btn ghost sm" data-a="edit" data-id="${s.id}">수정</button><button class="btn ghost sm" data-a="toggle" data-id="${s.id}">${s.on_sale ? '판매 중지' : '판매'}</button><button class="btn red sm" data-a="del" data-id="${s.id}">삭제</button></div></div></div>`).join('')}</div>` : '<div class="empty-s">상품이 없어요.</div>'}</div>`;
       }).join('');
     el.onclick = async (e) => {
@@ -741,6 +741,20 @@
       if (b.dataset.a === 'del') { if (await confirmBox('상품 삭제', `‘${esc(s.name)}’을(를) 삭제할까요?`, '삭제')) { await must(sb.from('snacks').delete().eq('id', s.id), '삭제했어요.'); await loadBase(); show(); } }
     };
   };
+  function optionsToText(opts) {
+    return (Array.isArray(opts) ? opts : []).map((g) => `${g.name}: ${g.choices.map((c) => c.name + (Number(c.add) ? `+${c.add}` : '')).join(', ')}`).join('\n');
+  }
+  function textToOptions(text) {
+    return String(text || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const i = line.indexOf(':');
+      const name = i > 0 ? line.slice(0, i).trim() : '선택';
+      const choices = (i > 0 ? line.slice(i + 1) : line).split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+        const m = x.match(/^(.*?)\s*\+\s*(\d+)$/);
+        return m ? { name: m[1].trim(), add: Number(m[2]) } : { name: x, add: 0 };
+      });
+      return { name, choices };
+    }).filter((g) => g.choices.length);
+  }
   function snackForm(s = {}) {
     const box = openModal(`<h3>${s.id ? '상품 수정' : '상품 등록'}</h3><form id="snf">
       <div class="field"><label>상품 사진</label><div class="img-pick"><div class="img-prev" id="pv">${s.photo_url ? `<img src="${esc(s.photo_url)}">` : esc(s.emoji || '🍿')}</div>
@@ -749,6 +763,8 @@
       <div class="field"><label>상품명</label><input type="text" name="name" value="${esc(s.name || '')}" required maxlength="30"></div>
       <div class="two"><div class="field"><label>카테고리</label><select name="category">${Object.entries(CAT).map(([k, v]) => `<option value="${k}" ${s.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="field"><label>가격</label><input type="number" name="price" min="0" step="100" value="${s.price ?? 3000}" required></div></div>
+      <div class="field"><label>세부 메뉴 (맛·종류)</label><textarea name="options" placeholder="맛: 오리지널, 달콤" style="min-height:80px">${esc(optionsToText(s.options))}</textarea>
+        <div class="hint">한 줄에 하나씩 <b>고를 것: 선택지, 선택지</b> 로 써 주세요. 비워 두면 바로 담겨요.<br>예) 맛: 오리지널, 달콤 / 음료: 콜라, 사이다, 오렌지 주스+500 (추가 금액은 +숫자)</div></div>
       <div class="two"><label class="check"><input type="checkbox" name="on_sale" ${s.on_sale !== false ? 'checked' : ''}> 판매 중</label>
       <div class="field"><label>보이는 순서</label><input type="number" name="sort" value="${s.sort ?? 0}"></div></div>
       <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit" id="ssave">저장</button></div></form>`);
@@ -759,7 +775,7 @@
       e.preventDefault();
       $('#ssave').disabled = true;
       const f = new FormData(e.target);
-      const row = { name: f.get('name').trim(), category: f.get('category'), price: Number(f.get('price')) || 0, emoji: f.get('emoji'), on_sale: !!f.get('on_sale'), sort: Number(f.get('sort')) || 0 };
+      const row = { name: f.get('name').trim(), category: f.get('category'), price: Number(f.get('price')) || 0, emoji: f.get('emoji'), on_sale: !!f.get('on_sale'), sort: Number(f.get('sort')) || 0, options: textToOptions(f.get('options')) };
       try {
         const file = $('#pf', box).files[0];
         if (file) row.photo_url = await uploadImage(file, 'snacks');

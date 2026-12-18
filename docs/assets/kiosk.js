@@ -200,17 +200,17 @@
       return `<div class="snack-wrap">
         <div class="cat-tabs">${cats.map(([k, l, e]) => `<button class="cat ${S.cat === k ? 'on' : ''}" data-act="cat" data-v="${k}"><span class="ce">${e}</span>${l}</button>`).join('')}</div>
         <div class="scroll">${list.length ? `<div class="snack-grid">${list.map((s) => {
-          const inCart = S.cart.find((c) => c.id === s.id);
-          return `<button class="snack" data-act="addSnack" data-id="${s.id}">${inCart ? `<span class="badge">${inCart.qty}</span>` : ''}
+          const inCart = S.cart.filter((c) => c.id === s.id).reduce((a, c) => a + c.qty, 0);
+          return `<button class="snack" data-act="addSnack" data-id="${s.id}">${inCart ? `<span class="badge">${inCart}</span>` : ''}
             <div class="ph">${s.photo_url ? `<img src="${esc(s.photo_url)}" alt="">` : esc(s.emoji)}</div>
             <div class="sn">${esc(s.name)}</div><div class="sp">${won(s.price)}원</div></button>`;
         }).join('')}</div>` : '<div class="empty">준비 중입니다.</div>'}</div>
         <div class="order-panel">
           <div class="order-list">${S.cart.length ? S.cart.map((c) => `
-            <div class="oi"><button class="oi-del" data-act="delSnack" data-id="${c.id}" aria-label="삭제">✕</button>
+            <div class="oi"><button class="oi-del" data-act="delSnack" data-id="${esc(c.key)}" aria-label="삭제">✕</button>
               <div class="oi-top"><div class="oi-ph">${c.photo_url ? `<img src="${esc(c.photo_url)}" alt="">` : esc(c.emoji)}</div>
               <div><div class="oi-nm">${esc(c.name)}</div><div class="oi-up">${won(c.price)}원</div></div></div>
-              <div class="qty"><button class="qbtn" data-act="qty" data-id="${c.id}" data-v="-1">−</button><span class="qnum">${c.qty}</span><button class="qbtn" data-act="qty" data-id="${c.id}" data-v="1">+</button>
+              <div class="qty"><button class="qbtn" data-act="qty" data-id="${esc(c.key)}" data-v="-1">−</button><span class="qnum">${c.qty}</span><button class="qbtn" data-act="qty" data-id="${esc(c.key)}" data-v="1">+</button>
               <span class="oi-amt">${won(c.price * c.qty)}원</span></div></div>`).join('')
             : '<div class="order-empty">선택한 메뉴가 없습니다.</div>'}</div>
           <div class="order-sum"><div><div class="os1">총 주문 금액</div><div class="os2">${won(cartTotal())}원</div></div>
@@ -392,13 +392,37 @@
 
   /* ---------------- 스낵 ---------------- */
   const cartTotal = () => S.cart.reduce((a, c) => a + c.price * c.qty, 0);
+  const optsOf = (s) => (Array.isArray(s.options) ? s.options : []).filter((g) => g && g.choices && g.choices.length);
+  function putInCart(s, picks) {
+    const groups = optsOf(s);
+    const add = picks.reduce((a, p, i) => a + (Number((groups[i].choices.find((c) => c.name === p) || {}).add) || 0), 0);
+    const key = s.id + '|' + picks.join('|');
+    const c = S.cart.find((x) => x.key === key);
+    if (c) { if (c.qty >= 20) return toast('최대 20개까지 주문할 수 있습니다.', true); c.qty++; }
+    else S.cart.push({ key, id: s.id, opts: picks, name: s.name + (picks.length ? ` (${picks.join('/')})` : ''), price: s.price + add, emoji: s.emoji, photo_url: s.photo_url, qty: 1 });
+    beep();
+    closeModal();
+    render();
+  }
+  let optState = null;
   function addSnack(id) {
     const s = C.snacks.find((x) => x.id === id); if (!s) return;
-    const c = S.cart.find((x) => x.id === id);
-    if (c) { if (c.qty >= 20) return toast('최대 20개까지 주문할 수 있습니다.', true); c.qty++; }
-    else S.cart.push({ id: s.id, name: s.name, price: s.price, emoji: s.emoji, photo_url: s.photo_url, qty: 1 });
+    const groups = optsOf(s);
+    if (!groups.length) return putInCart(s, []);
     beep();
-    render();
+    optState = { s, picks: groups.map(() => null) };
+    renderOptModal();
+  }
+  function renderOptModal() {
+    const { s, picks } = optState, groups = optsOf(s);
+    const add = picks.reduce((a, p, i) => a + (p ? Number((groups[i].choices.find((c) => c.name === p) || {}).add) || 0 : 0), 0);
+    const ready = picks.every(Boolean);
+    modal(`<div class="modal opt-modal">
+      <div class="opt-head"><div class="opt-ph">${s.photo_url ? `<img src="${esc(s.photo_url)}" alt="">` : esc(s.emoji)}</div>
+        <div><h2>${esc(s.name)}</h2><div class="opt-price">${won(s.price + add)}원</div></div></div>
+      ${groups.map((g, gi) => `<div class="opt-group"><div class="opt-gname">${esc(g.name)}</div><div class="opt-choices">${g.choices.map((c) => `
+        <button class="opt ${picks[gi] === c.name ? 'on' : ''}" data-act="pickOpt" data-g="${gi}" data-v="${esc(c.name)}">${esc(c.name)}${Number(c.add) ? `<small>+${won(c.add)}원</small>` : ''}</button>`).join('')}</div></div>`).join('')}
+      <div class="modal-actions"><button class="big-btn ghost" data-act="closeModal">취소</button><button class="big-btn" data-act="optDone" ${ready ? '' : 'disabled'}>담기</button></div></div>`);
   }
 
   /* ---------------- 결제 ---------------- */
@@ -418,6 +442,7 @@
     card_invalid: '등록되지 않은 카드입니다.',
     card_short: '카드 번호를 확인해 주세요.',
     sold_out: '판매가 종료된 메뉴가 있습니다.',
+    need_option: '메뉴 선택을 다시 확인해 주세요.',
     showtime_closed: '예매가 마감된 시간입니다.',
   };
   let paying = false;
@@ -428,7 +453,7 @@
     try {
       const res = S.flow === 'movie'
         ? await sb.rpc('kiosk_pay_booking', { p_token: S.token, p_showtime: S.showtime.id, p_card: S.card })
-        : await sb.rpc('kiosk_pay_snack', { p_items: S.cart.map((c) => ({ id: c.id, qty: c.qty })), p_card: S.card });
+        : await sb.rpc('kiosk_pay_snack', { p_items: S.cart.map((c) => ({ id: c.id, qty: c.qty, opts: c.opts })), p_card: S.card });
       if (res.error) throw res.error;
       const data = res.data;
       paying = false;
@@ -550,13 +575,15 @@
       case 'cat': beep(); S.cat = v; render(); break;
       case 'addSnack': addSnack(id); break;
       case 'qty': {
-        const c = S.cart.find((x) => x.id === id); if (!c) return;
+        const c = S.cart.find((x) => x.key === id); if (!c) return;
         beep(); c.qty += Number(v);
         if (c.qty > 20) { c.qty = 20; toast('최대 20개까지 주문할 수 있습니다.', true); }
-        if (c.qty <= 0) S.cart = S.cart.filter((x) => x.id !== id);
+        if (c.qty <= 0) S.cart = S.cart.filter((x) => x.key !== id);
         render(); break;
       }
-      case 'delSnack': beep(); S.cart = S.cart.filter((x) => x.id !== id); render(); break;
+      case 'delSnack': beep(); S.cart = S.cart.filter((x) => x.key !== id); render(); break;
+      case 'pickOpt': beep(); optState.picks[Number(b.dataset.g)] = v; renderOptModal(); break;
+      case 'optDone': if (optState && optState.picks.every(Boolean)) putInCart(optState.s, optState.picks); break;
       case 'toConfirm': beep(); go('confirm'); break;
       case 'receipt': beep(); chooseReceipt(v === 'yes'); break;
       case 'retryUpload': beep(); upload(); break;
