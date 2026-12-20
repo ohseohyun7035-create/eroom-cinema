@@ -46,9 +46,16 @@ window.EROOM = (() => {
   const C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
   function barcodeSVG(text, height = 56) {
     const clean = String(text).replace(/[^\x20-\x7e]/g, '');
-    const vals = [104];
-    for (const ch of clean) vals.push(ch.charCodeAt(0) - 32);
-    let sum = 104;
+    let vals;
+    if (/^\d+$/.test(clean) && clean.length >= 4 && clean.length % 2 === 0) {
+      // 숫자만 있으면 Code128-C (두 자리씩 → 바코드가 짧고 굵어져 잘 읽혀요)
+      vals = [105];
+      for (let i = 0; i < clean.length; i += 2) vals.push(Number(clean.slice(i, i + 2)));
+    } else {
+      vals = [104];
+      for (const ch of clean) vals.push(ch.charCodeAt(0) - 32);
+    }
+    let sum = vals[0];
     for (let i = 1; i < vals.length; i++) sum += vals[i] * i;
     vals.push(sum % 103, 106);
     let x = 10, rects = '';
@@ -60,6 +67,33 @@ window.EROOM = (() => {
     }
     const total = x + 10;
     return `<svg class="barcode" viewBox="0 0 ${total} ${height}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="바코드 ${esc(clean)}"><rect width="${total}" height="${height}" fill="#fff"/><g fill="#000">${rects}</g></svg>`;
+  }
+
+  /* ---------- 한글 이름 → 영문 (국어의 로마자 표기법 + 흔한 성씨 표기) ---------- */
+  const SURNAME = { 김: 'Kim', 이: 'Lee', 박: 'Park', 최: 'Choi', 정: 'Jung', 강: 'Kang', 조: 'Cho', 윤: 'Yoon', 장: 'Jang', 임: 'Lim', 한: 'Han', 오: 'Oh', 서: 'Seo', 신: 'Shin', 권: 'Kwon', 황: 'Hwang', 안: 'Ahn', 송: 'Song', 류: 'Ryu', 유: 'Yoo', 홍: 'Hong', 전: 'Jeon', 고: 'Ko', 문: 'Moon', 양: 'Yang', 손: 'Son', 배: 'Bae', 백: 'Baek', 허: 'Heo', 남: 'Nam', 심: 'Shim', 노: 'Noh', 하: 'Ha', 곽: 'Kwak', 성: 'Sung', 차: 'Cha', 주: 'Joo', 우: 'Woo', 구: 'Koo', 민: 'Min', 진: 'Jin', 나: 'Na', 지: 'Ji', 엄: 'Eom', 채: 'Chae', 원: 'Won', 천: 'Cheon', 방: 'Bang', 공: 'Kong', 현: 'Hyun', 함: 'Ham', 변: 'Byun', 염: 'Yeom', 여: 'Yeo', 추: 'Choo', 도: 'Do', 소: 'So', 석: 'Seok', 선: 'Sun', 설: 'Seol', 마: 'Ma', 길: 'Gil', 연: 'Yeon', 위: 'Wi', 표: 'Pyo', 명: 'Myung', 기: 'Ki', 반: 'Ban', 왕: 'Wang', 금: 'Keum', 옥: 'Ok', 육: 'Yook', 인: 'In', 맹: 'Maeng', 제: 'Je', 모: 'Mo', 탁: 'Tak', 국: 'Kook', 어: 'Eo', 은: 'Eun', 편: 'Pyeon', 용: 'Yong', 예: 'Ye', 경: 'Kyung', 봉: 'Bong', 사: 'Sa', 부: 'Boo', 황보: 'Hwangbo', 남궁: 'Namgung', 제갈: 'Jegal', 선우: 'Sunwoo', 독고: 'Dokgo', 사공: 'Sagong', 서문: 'Seomun' };
+  const R_INI = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
+  const R_MED = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
+  const R_FIN = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'l', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't'];
+  function romanizeSyl(str) {
+    let out = '';
+    for (const ch of str) {
+      const c = ch.charCodeAt(0) - 0xac00;
+      if (c < 0 || c > 11171) { out += ch; continue; }
+      const ini = Math.floor(c / 588), med = Math.floor((c % 588) / 28), fin = c % 28;
+      let first = R_INI[ini];
+      if (ini === 5 && out && /[lr]$/.test(out)) first = 'l';
+      out += first + R_MED[med] + R_FIN[fin];
+    }
+    return out;
+  }
+  function romanizeName(name) {
+    const n = String(name || '').replace(/\s/g, '');
+    if (!/^[가-힣]{2,5}$/.test(n)) return '';
+    let sur = n.length >= 4 && SURNAME[n.slice(0, 2)] ? n.slice(0, 2) : n[0];
+    const given = n.slice(sur.length);
+    const S = SURNAME[sur] || (romanizeSyl(sur).charAt(0).toUpperCase() + romanizeSyl(sur).slice(1));
+    const g = romanizeSyl(given);
+    return `${S} ${g.charAt(0).toUpperCase()}${g.slice(1)}`;
   }
 
   /* ---------- 화면용 티켓 / 영수증 ---------- */
@@ -176,5 +210,5 @@ window.EROOM = (() => {
   }
   const seatCount = (scr) => seatRows(scr).reduce((a, r) => a + r.cells.filter((c) => c.t === 's').length, 0);
 
-  return { peopleText, seatRows, seatCount, EROOM_LAYOUT, EROOM_OBSTRUCTED, sb, SUPABASE_URL, SUPABASE_KEY, esc, won, parts, todayKST, kstToISO, addDays, uuid, barcodeSVG, ticketHTML, receiptHTML, bookingReceipt, snackReceipt, loadSettings, RATING, posterHTML };
+  return { romanizeName, peopleText, seatRows, seatCount, EROOM_LAYOUT, EROOM_OBSTRUCTED, sb, SUPABASE_URL, SUPABASE_KEY, esc, won, parts, todayKST, kstToISO, addDays, uuid, barcodeSVG, ticketHTML, receiptHTML, bookingReceipt, snackReceipt, loadSettings, RATING, posterHTML };
 })();

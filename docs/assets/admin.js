@@ -722,8 +722,9 @@
         <button class="btn ghost sm" data-a="renameClass">반 이름 바꾸기</button><button class="btn ghost sm" data-a="classSeats">이 반 좌석 지정하기</button><button class="btn red sm" data-a="delClass">반 삭제</button></div>` : ''}
       ${noCard.length ? `<div class="card" style="background:#fff8e6;border-color:#f3d28a"><div class="row"><span>💳 멤버십 카드가 없는 학생이 <b>${noCard.length}명</b> 있어요. 카드가 있어야 결제할 수 있어요.</span>
         <button class="btn gold sm" data-a="bulkCards">카드 번호 주기 (1, 2, 3…)</button></div></div>` : ''}
-      <div class="card tw">${list.length ? `<table class="t"><tr><th></th><th>이름</th><th>반</th><th>멤버십 카드</th><th>메모</th><th>상태</th><th></th></tr>${list.map((s) => `<tr>
-        <td style="font-size:26px">${esc(s.avatar)}</td><td><b>${esc(s.name)}</b></td>
+      ${list.some((x) => !x.english_name) ? `<div class="row" style="margin-bottom:12px"><span class="muted">영문 이름이 없는 학생이 있어요.</span><button class="btn ghost sm" data-a="autoEn">영문 이름 자동으로 채우기</button></div>` : ''}
+      <div class="card tw">${list.length ? `<table class="t"><tr><th></th><th>이름</th><th>영문 이름</th><th>반</th><th>멤버십 카드</th><th>메모</th><th>상태</th><th></th></tr>${list.map((s) => `<tr>
+        <td style="font-size:26px">${esc(s.avatar)}</td><td><b>${esc(s.name)}</b></td><td class="small">${s.english_name ? esc(s.english_name) : '<span class="muted">-</span>'}</td>
         <td>${s.class_id ? `<span class="badge" style="background:${classColor(s.class_id)};color:#1b1b1b">${esc(clsLabel(className(s.class_id)))}</span>` : '<span class="muted small">없음</span>'}</td>
         <td>${cc[s.id] ? `<span class="badge b-ok">${cc[s.id]}장</span>` : '<span class="badge b-bad">없음</span>'}</td>
         <td class="small muted">${esc(s.note || '')}</td><td>${s.active ? '<span class="badge b-ok">사용</span>' : '<span class="badge b-off">사용 안 함</span>'}</td>
@@ -752,6 +753,11 @@
       if (a === 'classSeats') { SEATS.tab = 'layout'; SEATS.tool = 'class'; SEATS.cls = cur.id; PAGE = 'seats'; location.hash = 'seats'; show(); }
       if (a === 'upload') uploadRoster(cur ? cur.id : null);
       if (a === 'bulkCards') bulkCards(noCard);
+      if (a === 'autoEn') {
+        const todo = D.students.filter((x) => !x.english_name && E.romanizeName(x.name));
+        for (const x of todo) await sb.from('students').update({ english_name: E.romanizeName(x.name) }).eq('id', x.id);
+        toast(`${todo.length}명의 영문 이름을 채웠어요. 틀린 건 ‘수정’에서 고칠 수 있어요.`); await loadBase(); show();
+      }
       if (a === 'edit') studentForm(s);
       if (a === 'card') cardForm(s.id);
       if (a === 'del') {
@@ -833,7 +839,7 @@
           const cid = x.cls ? idOf(x.cls) : null, key = `${cid}|${x.name}`;
           if (exists.has(key)) { skip++; return; }
           exists.add(key);
-          rows.push({ name: x.name, class_id: cid, avatar: EMOJIS[Math.floor(Math.random() * EMOJIS.length)], sort: rows.length });
+          rows.push({ name: x.name, english_name: E.romanizeName(x.name) || null, class_id: cid, avatar: EMOJIS[Math.floor(Math.random() * EMOJIS.length)], sort: rows.length });
         });
         if (rows.length) await must(sb.from('students').insert(rows));
         toast(`${rows.length}명을 올렸어요.${skip ? ` (이미 있는 ${skip}명은 건너뛰었어요)` : ''}`);
@@ -849,7 +855,7 @@
   /* 카드 번호 한꺼번에 만들기 (만든 번호는 이때 한 번만 보여요) */
   async function bulkCards(students) {
     if (!students.length) return;
-    const r = await must(sb.rpc('teacher_number_cards', { p_mode: 'missing' }));
+    const r = await must(sb.rpc('teacher_number_cards', { p_mode: 'missing', p_class: null }));
     toast(`${(r || []).length}명에게 카드 번호를 줬어요. ‘멤버십 카드 관리’에서 확인·인쇄할 수 있어요.`);
     show();
   }
@@ -857,6 +863,7 @@
   function studentForm(s = {}) {
     const box = openModal(`<h3>${s.id ? '학생 정보 수정' : '학생 등록'}</h3><form id="stf">
       <div class="field"><label>이름</label><input type="text" name="name" value="${esc(s.name || '')}" required maxlength="20"></div>
+      <div class="field"><label>영문 이름 (카드 이름·서명)</label><div class="row"><input type="text" name="english_name" value="${esc(s.english_name || E.romanizeName(s.name || ''))}" placeholder="Hong Gildong" style="flex:1"><button type="button" class="btn ghost sm" id="enAuto">한글 이름으로 만들기</button></div></div>
       <div class="field"><label>반</label><select name="class_id"><option value="">반 없음</option>${D.classes.map((c) => `<option value="${c.id}" ${s.class_id === c.id ? 'selected' : ''}>${esc(clsLabel(c.name))}</option>`).join('')}</select></div>
       <div class="field"><label>프로필 그림</label><input type="hidden" name="avatar" value="${esc(s.avatar || '🙂')}">${avatarOpts(s.avatar || '🙂')}</div>
       <div class="field"><label>메모 (교사만 봐요)</label><input type="text" name="note" value="${esc(s.note || '')}" placeholder="예: 통로 쪽 좌석 선호"></div>
@@ -864,10 +871,12 @@
       <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit">저장</button></div></form>`);
     bindEmoji(box, '[name=avatar]');
     $('[data-x]', box).onclick = closeModal;
+    $('#enAuto', box).onclick = () => { $('[name=english_name]', box).value = E.romanizeName($('[name=name]', box).value); };
+    $('[name=name]', box).addEventListener('input', () => { if (!s.english_name) $('[name=english_name]', box).value = E.romanizeName($('[name=name]', box).value); });
     $('#stf', box).onsubmit = async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
-      const row = { name: f.get('name').trim(), class_id: f.get('class_id') || null, avatar: f.get('avatar'), note: f.get('note').trim() || null, active: !!f.get('active') };
+      const row = { name: f.get('name').trim(), english_name: f.get('english_name').trim() || E.romanizeName(f.get('name')) || null, class_id: f.get('class_id') || null, avatar: f.get('avatar'), note: f.get('note').trim() || null, active: !!f.get('active') };
       if (s.id) await must(sb.from('students').update(row).eq('id', s.id), '저장했어요.');
       else await must(sb.from('students').insert(row), '학생을 등록했어요.');
       closeModal(); await loadBase(); show();
@@ -881,12 +890,17 @@
     fields: {
       title: { x: 6, y: 5, size: 4.2, color: '#ffffff', bold: true, show: true, text: 'EROOM CINEMA 멤버십' },
       number: { x: 6, y: 14, size: 8, color: '#ffffff', bold: true, show: true },
+      longno: { x: 6, y: 24, size: 3.6, color: '#ffffff', bold: true, show: false },
       class: { x: 6, y: 34, size: 3.8, color: '#ffffff', bold: false, show: true },
       name: { x: 6, y: 40, size: 6, color: '#ffffff', bold: true, show: true },
+      ename: { x: 6, y: 47, size: 3.2, color: '#ffffff', bold: true, show: false },
+      sign: { x: 6, y: 47, size: 4.5, color: '#2a3550', bold: false, show: false },
       barcode: { x: 44, y: 34, w: 36, h: 14, show: true, box: true },
     },
   };
-  const FIELD_NAMES = { title: '제목 글자', number: '카드 번호', class: '반', name: '이름', barcode: '바코드' };
+  const FIELD_NAMES = { title: '제목 글자', number: '카드 번호(짧게)', longno: '카드 번호 16자리', class: '반', name: '이름(한글)', ename: '영문 이름', sign: '영문 서명', barcode: '바코드' };
+  const fmtCard = (c) => String(c || '').replace(/(\d{4})(?=\d)/g, '$1-');
+  const shortNo = (c) => String(c || '').length > 4 ? String(c).slice(-4) : String(c || '');
   const getTpl = () => {
     const t = D.settings.card_template && D.settings.card_template.fields ? D.settings.card_template : {};
     const out = JSON.parse(JSON.stringify(DEFAULT_TPL));
@@ -894,22 +908,26 @@
     Object.keys(out.fields).forEach((k) => Object.assign(out.fields[k], (t.fields || {})[k] || {}));
     return out;
   };
-  const barcodeValue = (code) => 'ER' + String(code).padStart(3, '0');
+  const barcodeValue = (code) => String(code).length >= 8 ? String(code) : 'ER' + String(code).padStart(3, '0');
   // 카드 한 장 (mm 단위, scale = 화면용 배율)
   function cardFaceHTML(tpl, st, scale = 1, editable = false) {
     const u = (mm) => `${(mm * scale).toFixed(3)}${scale === 1 ? 'mm' : 'px'}`;
     const f = tpl.fields;
-    const txt = (k, value) => !f[k].show ? '' : `<div class="cf-field" data-f="${k}" style="left:${u(f[k].x)};top:${u(f[k].y)};font-size:${u(f[k].size)};color:${esc(f[k].color)};font-weight:${f[k].bold ? 900 : 600};${f[k].w ? `width:${u(f[k].w)};text-align:center;` : ''}">${esc(value)}</div>`;
+    const fit = (k, value) => f[k].w ? Math.min(f[k].size, f[k].w / Math.max(1, String(value).length * (k === 'sign' ? 0.48 : 0.62))) : f[k].size;
+    const txt = (k, value) => !f[k] || !f[k].show || value === '' || value == null ? '' : `<div class="cf-field ${k === 'sign' ? 'cf-sign' : ''}" data-f="${k}" style="left:${u(f[k].x)};top:${u(f[k].y)};font-size:${u(fit(k, value))};color:${esc(f[k].color)};font-weight:${f[k].bold ? 900 : 600};${f[k].w ? `width:${u(f[k].w)};text-align:center;` : ''}">${esc(value)}</div>`;
     const bc = !f.barcode.show ? '' : `<div class="cf-field cf-bc" data-f="barcode" style="left:${u(f.barcode.x)};top:${u(f.barcode.y)};width:${u(f.barcode.w)};height:${u(f.barcode.h)};${f.barcode.box ? `background:#fff;padding:${u(1)};border-radius:${u(1.2)};` : ''}">
-      ${E.barcodeSVG(barcodeValue(st.code), 50)}<div class="cf-bctext" style="font-size:${u(Math.min(2.4, f.barcode.h * 0.2))}">회원번호 ${esc(st.code)}</div></div>`;
+      ${E.barcodeSVG(barcodeValue(st.code), 50)}<div class="cf-bctext" style="font-size:${u(Math.min(2.4, f.barcode.h * 0.2))}">회원번호 ${esc(fmtCard(st.code))}</div></div>`;
     return `<div class="cf ${editable ? 'edit' : ''} ${tpl.bg_url ? 'has-bg' : ''}" style="width:${u(CARD_W)};height:${u(tpl.height || CARD_H)};border-radius:${tpl.bg_url ? 0 : u(3.18)};background:${tpl.bg_url ? `url('${esc(tpl.bg_url)}') center/100% 100% no-repeat, #fff` : esc(tpl.bg_color)}">
-      ${txt('title', f.title.text || '')}${txt('number', st.code)}${txt('class', st.cls)}${txt('name', st.name)}${bc}</div>`;
+      ${txt('title', f.title.text || '')}${txt('number', shortNo(st.code))}${String(st.code).length > 4 ? txt('longno', fmtCard(st.code)) : ''}${txt('class', st.cls)}${txt('name', st.name)}${txt('ename', String(st.ename || '').toUpperCase())}${txt('sign', st.ename || '')}${bc}</div>`;
   }
   const CARD_CSS = `.cf{position:relative;overflow:hidden;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:'Pretendard',sans-serif}
     .cf-field{position:absolute;white-space:nowrap;line-height:1.1}
     .cf-bc{display:flex;flex-direction:column;box-sizing:border-box}
     .cf-bc svg{width:100%;flex:1;min-height:0;display:block}
-    .cf-bctext{text-align:center;font-family:monospace;color:#000;letter-spacing:.3px;line-height:1.1}`;
+    .cf-bctext{text-align:center;font-family:monospace;color:#000;letter-spacing:.3px;line-height:1.1}
+    .cf-sign{font-family:'Dancing Script','Brush Script MT',cursive;font-weight:700!important;transform:rotate(-3deg);transform-origin:left center}`;
+  const SIGN_FONT = 'https://cdn.jsdelivr.net/npm/@fontsource/dancing-script@5.1.0/latin-700.css';
+  (function () { if (!document.querySelector('#signFont')) { const l = document.createElement('link'); l.id = 'signFont'; l.rel = 'stylesheet'; l.href = SIGN_FONT; document.head.appendChild(l); } })();
 
   let cardTab = 'list';
   PAGES.cards = async (el) => {
@@ -929,38 +947,45 @@
     if (cardTab === 'print') return cardPrintPane(pane, sorted, byStu);
 
     pane.innerHTML = `<div class="card"><h2>🔢 카드 번호 주기</h2>
-        <p class="muted" style="margin-top:0">학생이 키오스크에서 누르거나 바코드로 찍는 번호예요. 반 순서대로 1, 2, 3… 이렇게 줘요.</p>
+        <p class="muted" style="margin-top:0">학생이 키오스크에서 누르거나 바코드로 찍는 번호예요. 반 순서대로 1, 2, 3… 이렇게 주고, <b>바코드 사용 반</b>은 16자리(OOOO-OOOO-OOOO-OOOO)로 줘요.</p>
         <div class="row"><button class="btn gold" data-a="numMissing" ${noCard ? '' : 'disabled'}>카드 없는 학생 ${noCard}명에게 번호 주기</button>
         <button class="btn red" data-a="numAll">모든 학생 번호를 1부터 다시 주기</button></div></div>
       <div class="card"><h2>📶 바코드 카드 사용 반</h2>
-        <p class="muted" style="margin-top:0">바코드 카드를 쓰는 반을 골라 두면 ‘카드 인쇄’에서 그 반이 먼저 선택돼요. 키오스크는 어느 반이든 바코드 리더기로 찍으면 인식해요.</p>
+        <p class="muted" style="margin-top:0">체크한 반은 카드 번호가 16자리(OOOO-OOOO-OOOO-OOOO)가 되고, ‘카드 인쇄’에서 먼저 선택돼요. 체크를 바꾸면 그 반 학생 번호를 새로 줘요.</p>
         <div class="row">${D.classes.length ? D.classes.map((c) => `<label class="check" style="border:2px solid var(--line);border-radius:12px;padding:8px 12px"><input type="checkbox" data-bc="${c.id}" ${c.barcode ? 'checked' : ''}> ${esc(clsLabel(c.name))}</label>`).join('') : '<span class="muted">반이 없어요.</span>'}</div></div>
       <div class="card tw">${sorted.length ? `<table class="t"><tr><th>반</th><th>학생</th><th>카드 번호</th><th>바코드</th><th>상태</th><th></th></tr>${sorted.map((s) => {
         const c = byStu[s.id];
         return `<tr><td>${s.class_id ? esc(clsLabel(className(s.class_id))) : '-'}</td><td><b>${esc(s.avatar)} ${esc(s.name)}</b></td>
-          <td style="font-size:20px;font-weight:900">${c ? (c.code ? esc(c.code) : `<span class="small muted">****${esc(c.last4)}</span>`) : '<span class="badge b-bad">없음</span>'}</td>
+          <td style="font-size:${c && c.code && c.code.length > 4 ? 16 : 20}px;font-weight:900;font-family:monospace">${c ? (c.code ? esc(fmtCard(c.code)) : `<span class="small muted">****${esc(c.last4)}</span>`) : '<span class="badge b-bad">없음</span>'}</td>
           <td class="small" style="font-family:monospace">${c && c.code ? esc(barcodeValue(c.code)) : '-'}</td>
           <td>${!s.active ? '<span class="badge b-off">사용 안 함</span>' : c ? '<span class="badge b-ok">사용 중</span>' : ''}</td>
           <td class="row end"><button class="btn ghost sm" data-a="setNum" data-id="${s.id}">${c ? '번호 바꾸기' : '번호 주기'}</button>${c ? `<button class="btn red sm" data-a="delCard" data-id="${c.id}">카드 삭제</button>` : ''}</td></tr>`;
       }).join('')}</table>` : '<div class="empty-s">학생이 없어요. ‘반·학생 관리’에서 명단을 먼저 올려 주세요.</div>'}</div>`;
     pane.onchange = async (e) => {
       const c = e.target.closest('[data-bc]'); if (!c) return;
-      await must(sb.from('classes').update({ barcode: c.checked }).eq('id', c.dataset.bc), '저장했어요.'); await loadBase();
+      const cls = D.classes.find((x) => x.id === c.dataset.bc);
+      const ok = await confirmBox('바코드 카드 설정', `${esc(clsLabel(cls.name))}을(를) ${c.checked ? '<b>바코드 카드 반</b>(16자리 번호)' : '<b>일반 카드 반</b>(1, 2, 3… 번호)'}으로 바꾸고, 이 반 학생들의 카드 번호를 새로 줄까요?<br>이미 인쇄한 이 반 카드는 쓸 수 없게 돼요.`, '바꾸기', false);
+      if (!ok) { c.checked = !c.checked; return; }
+      await must(sb.from('classes').update({ barcode: c.checked }).eq('id', c.dataset.bc));
+      const r = await must(sb.rpc('teacher_number_cards', { p_mode: 'class', p_class: c.dataset.bc }));
+      toast(`${clsLabel(cls.name)} ${(r || []).length}명의 카드 번호를 새로 줬어요.`); await loadBase(); show();
     };
     pane.onclick = async (e) => {
       const b = e.target.closest('[data-a]'); if (!b) return;
       const a = b.dataset.a;
       if (a === 'numMissing' || a === 'numAll') {
         if (a === 'numAll' && !(await confirmBox('번호 다시 주기', '모든 학생의 카드를 지우고 반 순서대로 1번부터 새 번호를 줘요.<br>이미 인쇄한 카드는 쓸 수 없게 돼요. 계속할까요?', '다시 주기'))) return;
-        const r = await must(sb.rpc('teacher_number_cards', { p_mode: a === 'numAll' ? 'all' : 'missing' }));
+        const r = await must(sb.rpc('teacher_number_cards', { p_mode: a === 'numAll' ? 'all' : 'missing', p_class: null }));
         toast(`${(r || []).length}명에게 번호를 줬어요.`); show();
       }
       if (a === 'setNum') {
         const st = D.students.find((x) => x.id === b.dataset.id), c = byStu[st.id];
         const used = new Set((cards || []).filter((x) => x.code && x.student_id !== st.id).map((x) => Number(x.code)));
         let next = 1; while (used.has(next)) next++;
-        const box = openModal(`<h3>${esc(st.name)} 카드 번호</h3><div class="field"><label>카드 번호 (숫자)</label><input type="text" id="nn" inputmode="numeric" value="${c && c.code ? esc(c.code) : next}" style="font-size:28px;font-weight:900;width:160px"></div>
-          <p class="small muted">비어 있는 가장 작은 번호: <b>${next}</b>. 번호를 바꾸면 예전 번호(카드)로는 결제할 수 없어요.</p>
+        const isBc = (D.classes.find((x) => x.id === st.class_id) || {}).barcode;
+        if (isBc) { const a8 = new Uint32Array(4); crypto.getRandomValues(a8); next = String(1 + (a8[0] % 9)) + [...a8].map((x) => String(x % 100000).padStart(5, '0')).join('').slice(0, 15); }
+        const box = openModal(`<h3>${esc(st.name)} 카드 번호</h3><div class="field"><label>카드 번호 (숫자)</label><input type="text" id="nn" inputmode="numeric" value="${c && c.code ? esc(fmtCard(c.code)) : fmtCard(next)}" style="font-size:24px;font-weight:900;width:${isBc ? 330 : 160}px;font-family:monospace"></div>
+          <p class="small muted">${isBc ? '바코드 반이라 16자리 번호를 새로 만들었어요.' : `비어 있는 가장 작은 번호: <b>${next}</b>.`} 번호를 바꾸면 예전 번호(카드)로는 결제할 수 없어요.</p>
           <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="ns">저장</button></div>`);
         $('[data-x]', box).onclick = closeModal;
         $('#ns', box).onclick = async () => {
@@ -982,7 +1007,7 @@
     const tpl = getTpl();
     const SC = 5; // 화면 배율: 1mm = 5px
     let sel = 'number';
-    const sample = { code: '7', cls: '이룸1반', name: '홍길동' };
+    const sample = { code: '1234567890123456', cls: '이룸1반', name: '홍길동', ename: 'Hong Gildong' };
     pane.innerHTML = `<style>${CARD_CSS} .cf.edit .cf-field{cursor:move;outline:1px dashed rgba(0,0,0,.25)} .cf.edit .cf-field.sel{outline:2px solid #1b1b1f;outline-offset:1px}</style>
       <div class="grid g2" style="grid-template-columns:auto 1fr">
         <div class="card"><h2>미리보기 <span class="small muted">(글자·바코드를 끌어서 옮겨요)</span></h2>
@@ -1074,9 +1099,9 @@
         ${noCode ? `<p class="small" style="color:var(--bad)">예전 방식(긴 번호) 카드 ${noCode}명은 번호를 알 수 없어 빠졌어요. ‘카드 번호’ 탭에서 번호를 다시 주세요.</p>` : ''}
         <button class="btn gold" id="doPrint" ${list.length ? '' : 'disabled'}>🖨️ 인쇄하기</button>
         <p class="small muted">인쇄 창에서 <b>배율 100%(실제 크기)</b>, 용지 A4, 여백 ‘없음’, ‘배경 그래픽’ 켜기로 인쇄하면 실제 신용카드(85.6 × 53.98mm)와 같은 크기로 나와요.${tplH > CARD_H + 1 ? ' 바깥 테두리를 따라 오린 뒤 가운데 선에서 반으로 접어 붙여요.' : ''}</p></div>
-        <div class="card"><h2>미리보기</h2><div style="display:flex;flex-wrap:wrap;gap:12px">${list.slice(0, perPage).map((s) => cardFaceHTML(getTpl(), { code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name }, 3.2)).join('') || '<span class="muted">인쇄할 학생이 없어요.</span>'}</div></div>`;
+        <div class="card"><h2>미리보기</h2><div style="display:flex;flex-wrap:wrap;gap:12px">${list.slice(0, perPage).map((s) => cardFaceHTML(getTpl(), { code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name, ename: s.english_name || E.romanizeName(s.name) }, 3.2)).join('') || '<span class="muted">인쇄할 학생이 없어요.</span>'}</div></div>`;
       pane.onchange = (e) => { const c = e.target.closest('[data-pc]'); if (!c) return; if (c.checked) picked.add(c.dataset.pc); else picked.delete(c.dataset.pc); draw(); };
-      $('#doPrint', pane).onclick = () => printCards(list.map((s) => ({ code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name })));
+      $('#doPrint', pane).onclick = () => printCards(list.map((s) => ({ code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name, ename: s.english_name || E.romanizeName(s.name) })));
     };
     draw();
   }
@@ -1091,6 +1116,7 @@
     if (!w) return toast('팝업이 막혀 있어요. 팝업을 허용해 주세요.', true);
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>EROOM 멤버십 카드 인쇄</title>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+      <link rel="stylesheet" href="${SIGN_FONT}">
       <style>@page{size:A4 portrait;margin:0} html,body{margin:0;padding:0} body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
       .page{width:210mm;height:297mm;position:relative;page-break-after:always;overflow:hidden}
       .page:last-child{page-break-after:auto}
@@ -1103,7 +1129,7 @@
       <script>
         const imgs = ${JSON.stringify(tpl.bg_url ? [tpl.bg_url] : [])};
         Promise.all(imgs.map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u; })))
-          .then(() => document.fonts.ready).then(() => setTimeout(() => print(), 300));
+          .then(() => document.fonts.load('700 20px "Dancing Script"')).catch(() => {}).then(() => document.fonts.ready).then(() => setTimeout(() => print(), 400));
       <\/script></body></html>`);
     w.document.close();
   }
