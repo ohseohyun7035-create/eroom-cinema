@@ -970,10 +970,67 @@
       return { name, choices };
     }).filter((g) => g.choices.length);
   }
+  // 사진 붙여넣기 공통 기능 (스낵): #pv 미리보기, #pf 파일, #pz 붙여넣기 칸, #purl 주소 칸
+  function setupImagePaste(box) {
+    const st = { file: null, url: null };
+    const showPrev = (src) => { $('#pv', box).innerHTML = `<img src="${esc(src)}">`; };
+    const useUrl = (u) => {
+      u = String(u || '').trim();
+      if (!/^https?:\/\//i.test(u)) return false;
+      st.file = null; st.url = u; $('#pf', box).value = ''; showPrev(u); toast('사진 주소를 넣었어요.');
+      return true;
+    };
+    $('#pf', box).onchange = (e) => { const f = e.target.files[0]; if (f) { st.file = null; st.url = null; showPrev(URL.createObjectURL(f)); } };
+    box.addEventListener('paste', (e) => {
+      if (e.target.closest('textarea, input[type=text], input[type=number]')) return;
+      const cd = e.clipboardData; if (!cd) return;
+      const item = [...cd.items].find((it) => it.kind === 'file' && it.type.startsWith('image/'));
+      if (item) {
+        e.preventDefault();
+        st.file = item.getAsFile(); st.url = null; $('#pf', box).value = '';
+        showPrev(URL.createObjectURL(st.file)); toast('사진을 붙여넣었어요.');
+      } else {
+        const html = cd.getData('text/html');
+        const m = html && html.match(/<img[^>]+src=["']([^"']+)["']/i);
+        if ((m && useUrl(m[1])) || useUrl(cd.getData('text/plain'))) e.preventDefault();
+        else if (e.target.id === 'pz') { e.preventDefault(); toast('사진을 찾지 못했어요. ‘이미지 복사’로 다시 복사해 주세요.', true); }
+      }
+      if (e.target.id === 'pz') setTimeout(() => { $('#pz', box).innerHTML = ''; }, 0);
+    });
+    $('#pz', box).addEventListener('input', () => {
+      const img = $('#pz img', box);
+      if (img && img.src) {
+        if (img.src.startsWith('data:')) fetch(img.src).then((r) => r.blob()).then((b) => { st.file = b; st.url = null; showPrev(img.src); toast('사진을 붙여넣었어요.'); });
+        else useUrl(img.src);
+      }
+      $('#pz', box).innerHTML = '';
+    });
+    $('#purl', box).addEventListener('change', (e) => { if (!useUrl(e.target.value)) toast('https:// 로 시작하는 사진 주소를 넣어 주세요.', true); });
+    // 저장할 때: 새 사진 주소(올린 사진) 또는 undefined(바뀐 것 없음)
+    st.resolve = async (folder) => {
+      const f = $('#pf', box).files[0] || st.file;
+      if (f) return uploadImage(f, folder);
+      if (st.url) {
+        try {
+          const r = await fetch(st.url, { mode: 'cors' });
+          const b = await r.blob();
+          if (!r.ok || !b.type.startsWith('image/')) throw new Error('not image');
+          return await uploadImage(b, folder);
+        } catch (er) { return st.url; }
+      }
+      return undefined;
+    };
+    return st;
+  }
+  const pasteFieldsHTML = (hint) => `<input type="file" accept="image/*" id="pf">
+    <div class="paste-zone" id="pz" contenteditable="true" spellcheck="false" data-ph="📋 여기를 누르고 붙여넣기 (Ctrl+V · 길게 눌러 ‘붙여넣기’)"></div>
+    <input type="url" id="purl" placeholder="또는 이미지 주소(https://…jpg) 붙여넣기" style="margin-top:6px">
+    <div class="hint">인터넷에서 사진을 <b>마우스 오른쪽 › 이미지 복사</b>(휴대기기는 길게 눌러 ‘복사’)한 뒤 위 칸에 붙여넣으세요. ${hint}</div>`;
+
   function snackForm(s = {}) {
     const box = openModal(`<h3>${s.id ? '상품 수정' : '상품 등록'}</h3><form id="snf">
       <div class="field"><label>상품 사진</label><div class="img-pick"><div class="img-prev" id="pv">${s.photo_url ? `<img src="${esc(s.photo_url)}">` : esc(s.emoji || '🍿')}</div>
-        <div><input type="file" accept="image/*" id="pf"><div class="hint">사진이 없으면 아래 그림(이모지)으로 보여요.</div>${s.photo_url ? '<label class="check small"><input type="checkbox" id="pdel"> 사진 지우기</label>' : ''}</div></div></div>
+        <div style="flex:1;min-width:0">${pasteFieldsHTML('사진이 없으면 아래 그림(이모지)으로 보여요.')}${s.photo_url ? '<label class="check small"><input type="checkbox" id="pdel"> 사진 지우기</label>' : ''}</div></div></div>
       <div class="field"><label>그림</label><input type="hidden" name="emoji" value="${esc(s.emoji || '🍿')}"><div class="emoji-pick">${SNACK_EMOJI.map((e) => `<button type="button" data-emo="${e}" class="${e === (s.emoji || '🍿') ? 'on' : ''}">${e}</button>`).join('')}</div></div>
       <div class="field"><label>상품명</label><input type="text" name="name" value="${esc(s.name || '')}" required maxlength="30"></div>
       <div class="two"><div class="field"><label>카테고리</label><select name="category">${Object.entries(CAT).map(([k, v]) => `<option value="${k}" ${s.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -985,15 +1042,15 @@
       <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit" id="ssave">저장</button></div></form>`);
     bindEmoji(box, '[name=emoji]');
     $('[data-x]', box).onclick = closeModal;
-    $('#pf', box).onchange = (e) => { const f = e.target.files[0]; if (f) $('#pv', box).innerHTML = `<img src="${URL.createObjectURL(f)}">`; };
+    const img = setupImagePaste(box);
     $('#snf', box).onsubmit = async (e) => {
       e.preventDefault();
       $('#ssave').disabled = true;
       const f = new FormData(e.target);
       const row = { name: f.get('name').trim(), category: f.get('category'), price: Number(f.get('price')) || 0, emoji: f.get('emoji'), on_sale: !!f.get('on_sale'), sort: Number(f.get('sort')) || 0, options: textToOptions(f.get('options')) };
       try {
-        const file = $('#pf', box).files[0];
-        if (file) row.photo_url = await uploadImage(file, 'snacks');
+        const newUrl = await img.resolve('snacks');
+        if (newUrl !== undefined) row.photo_url = newUrl;
         else if ($('#pdel', box) && $('#pdel', box).checked) row.photo_url = null;
         if (s.id) await must(sb.from('snacks').update(row).eq('id', s.id), '저장했어요.');
         else await must(sb.from('snacks').insert(row), '상품을 등록했어요.');
