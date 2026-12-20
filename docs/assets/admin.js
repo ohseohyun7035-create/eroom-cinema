@@ -283,8 +283,11 @@
   function movieForm(m = {}) {
     const box = openModal(`<h3>${m.id ? '영화 수정' : '영화 등록'}</h3><form id="mf">
       <div class="field"><label>포스터 사진</label><div class="img-pick"><div class="img-prev tall" id="pv">${m.poster_url ? `<img src="${esc(m.poster_url)}">` : '🎬'}</div>
-        <div><input type="file" accept="image/*" id="pf"><div class="hint">세로 포스터(2:3)가 가장 잘 보여요. 사진이 없으면 제목 카드로 보여요.</div>
-        ${m.poster_url ? '<label class="check small"><input type="checkbox" id="pdel"> 포스터 지우기</label>' : ''}</div></div></div>
+        <div style="flex:1;min-width:0"><input type="file" accept="image/*" id="pf">
+          <div class="paste-zone" id="pz" contenteditable="true" spellcheck="false" data-ph="📋 여기를 누르고 붙여넣기 (Ctrl+V · 길게 눌러 ‘붙여넣기’)"></div>
+          <input type="url" id="purl" placeholder="또는 이미지 주소(https://…jpg) 붙여넣기" style="margin-top:6px">
+          <div class="hint">인터넷에서 포스터 사진을 <b>마우스 오른쪽 › 이미지 복사</b>(휴대기기는 길게 눌러 ‘복사’)한 뒤 위 칸에 붙여넣으세요. 세로 포스터(2:3)가 가장 잘 보여요.</div>
+          ${m.poster_url ? '<label class="check small"><input type="checkbox" id="pdel"> 포스터 지우기</label>' : ''}</div></div></div>
       <div class="field"><label>영화 제목</label><input type="text" name="title" value="${esc(m.title || '')}" required maxlength="40"></div>
       <div class="field"><label>영화 소개</label><textarea name="description" maxlength="300">${esc(m.description || '')}</textarea></div>
       <div class="two"><div class="field"><label>관람 등급</label><select name="rating">${Object.entries(RATING).map(([k, r]) => `<option value="${k}" ${String(m.rating || 'ALL') === k ? 'selected' : ''}>${r.text}</option>`).join('')}</select></div>
@@ -296,7 +299,43 @@
         <div class="field"><label>보이는 순서 (작을수록 앞)</label><input type="number" name="sort" value="${m.sort ?? 0}"></div></div>
       <div class="mfoot"><button type="button" class="btn ghost" data-x>취소</button><button class="btn gold" type="submit" id="msave">저장</button></div></form>`);
     $('[data-x]', box).onclick = closeModal;
-    $('#pf', box).onchange = (e) => { const f = e.target.files[0]; if (f) $('#pv', box).innerHTML = `<img src="${URL.createObjectURL(f)}">`; };
+    let pasted = null;       // 붙여넣은 이미지 파일(Blob)
+    let pastedUrl = null;    // 붙여넣은 이미지 주소
+    const showPrev = (src) => { $('#pv', box).innerHTML = `<img src="${esc(src)}">`; };
+    $('#pf', box).onchange = (e) => { const f = e.target.files[0]; if (f) { pasted = null; pastedUrl = null; showPrev(URL.createObjectURL(f)); } };
+    const useUrl = (u) => {
+      u = String(u || '').trim();
+      if (!/^https?:\/\//i.test(u)) return false;
+      pasted = null; pastedUrl = u; $('#pf', box).value = ''; showPrev(u);
+      toast('사진 주소를 넣었어요.');
+      return true;
+    };
+    const onPaste = (e) => {
+      const cd = e.clipboardData; if (!cd) return;
+      const item = [...cd.items].find((it) => it.kind === 'file' && it.type.startsWith('image/'));
+      if (item) {
+        e.preventDefault();
+        pasted = item.getAsFile(); pastedUrl = null; $('#pf', box).value = '';
+        showPrev(URL.createObjectURL(pasted)); toast('사진을 붙여넣었어요.');
+      } else {
+        const html = cd.getData('text/html');
+        const m2 = html && html.match(/<img[^>]+src=["']([^"']+)["']/i);
+        const text = cd.getData('text/plain');
+        if ((m2 && useUrl(m2[1])) || useUrl(text)) e.preventDefault();
+        else if (e.target.id === 'pz') { e.preventDefault(); toast('사진을 찾지 못했어요. ‘이미지 복사’로 다시 복사해 주세요.', true); }
+      }
+      if (e.target.id === 'pz') setTimeout(() => { $('#pz', box).innerHTML = ''; }, 0);
+    };
+    box.addEventListener('paste', (e) => { if (e.target.closest('textarea, input[type=text], input[type=number]')) return; onPaste(e); });
+    $('#pz', box).addEventListener('input', () => {
+      const img = $('#pz img', box);
+      if (img && img.src) {
+        if (img.src.startsWith('data:')) fetch(img.src).then((r) => r.blob()).then((b) => { pasted = b; pastedUrl = null; showPrev(img.src); toast('사진을 붙여넣었어요.'); });
+        else useUrl(img.src);
+      }
+      $('#pz', box).innerHTML = '';
+    });
+    $('#purl', box).addEventListener('change', (e) => { if (!useUrl(e.target.value)) toast('https:// 로 시작하는 사진 주소를 넣어 주세요.', true); });
     $('#mf', box).onsubmit = async (e) => {
       e.preventDefault();
       $('#msave').disabled = true;
@@ -304,8 +343,17 @@
       const row = { title: f.get('title').trim(), description: f.get('description').trim(), rating: f.get('rating'), price: Number(f.get('price')) || 0, child_price: Number(f.get('child_price')) || 0,
         running_min: f.get('running_min') ? Number(f.get('running_min')) : null, poster_color: f.get('poster_color'), is_showing: !!f.get('is_showing'), sort: Number(f.get('sort')) || 0 };
       try {
-        const file = $('#pf', box).files[0];
+        const file = $('#pf', box).files[0] || pasted;
         if (file) row.poster_url = await uploadImage(file, 'posters');
+        else if (pastedUrl) {
+          // 가능하면 사진을 받아서 우리 저장소에 올리고, 막혀 있으면 주소를 그대로 써요
+          try {
+            const r = await fetch(pastedUrl, { mode: 'cors' });
+            const b = await r.blob();
+            if (!r.ok || !b.type.startsWith('image/')) throw new Error('not image');
+            row.poster_url = await uploadImage(b, 'posters');
+          } catch (er2) { row.poster_url = pastedUrl; }
+        }
         else if ($('#pdel', box) && $('#pdel', box).checked) row.poster_url = null;
         if (m.id) await must(sb.from('movies').update(row).eq('id', m.id), '저장했어요.');
         else await must(sb.from('movies').insert(row), '영화를 등록했어요.');

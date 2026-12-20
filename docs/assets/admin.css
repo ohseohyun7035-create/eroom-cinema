@@ -162,3 +162,8 @@ ol.steps li{margin-bottom:4px}
   .mobile-me{display:flex!important}
 }
 .mobile-me{display:none;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:14px}
+
+.paste-zone{margin-top:8px;min-height:56px;border:2px dashed #e3262f;border-radius:12px;background:#fff6f6;padding:14px;font-weight:700;color:#b51c24;cursor:text;overflow:hidden;max-height:80px;-webkit-user-select:text;user-select:text}
+.paste-zone:empty::before{content:attr(data-ph);color:#b51c24;opacity:.85;font-size:14px}
+.paste-zone:focus{outline:none;background:#fdecec}
+.paste-zone img{max-height:50px}
