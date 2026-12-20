@@ -195,7 +195,7 @@
           <div class="card-visual"><div class="cv1"><span>EROOM 멤버십 카드</span><span>💳</span></div>
             <div class="card-number" id="cardNum">${cardDisplay()}</div></div>
           ${keypadHTML()}
-          <button class="big-btn pay-btn" data-act="checkMember" id="payBtn" ${S.card.length >= 4 ? '' : 'disabled'}>확인</button>
+          <button class="big-btn pay-btn" data-act="checkMember" id="payBtn" ${S.card.length >= 1 ? '' : 'disabled'}>확인</button>
         </div></div>`;
     },
 
@@ -278,7 +278,7 @@
           <div class="card-visual"><div class="cv1"><span>EROOM 멤버십 카드</span><span>💳</span></div>
             <div class="card-number" id="cardNum">${cardDisplay()}</div></div>
           ${keypadHTML()}
-          <button class="big-btn pay-btn" data-act="doPay" id="payBtn" ${S.card.length >= 4 ? '' : 'disabled'}>결제하기</button>
+          <button class="big-btn pay-btn" data-act="doPay" id="payBtn" ${S.card.length >= 1 ? '' : 'disabled'}>결제하기</button>
         </div></div>`;
     },
 
@@ -500,7 +500,7 @@
     else if (v === 'clear') S.card = '';
     else if (S.card.length < 16) S.card += v;
     $('#cardNum').innerHTML = cardDisplay();
-    $('#payBtn').disabled = S.card.length < 4;
+    $('#payBtn').disabled = S.card.length < 1;
   }
   const PAY_MSG = {
     card_invalid: '등록되지 않은 카드입니다.',
@@ -635,7 +635,7 @@
         break;
       }
       case 'checkMember': {
-        if (S.card.length < 4) return;
+        if (S.card.length < 1) return;
         beep();
         const { data, error } = await sb.rpc('kiosk_card_check', { p_card: S.card, p_showtime: S.showtime.id });
         if (error) return toast('네트워크 연결을 확인해 주세요.', true);
@@ -679,6 +679,52 @@
       case 'retryUpload': beep(); upload(); break;
       case 'saveImage': saveImage(); break;
     }
+  });
+
+  /* ---------------- 바코드 리더기 (블루투스 키보드 방식) ----------------
+     리더기는 바코드 내용을 키보드처럼 빠르게 입력하고 Enter 를 보내요.
+     카드 바코드 내용: ER + 카드 번호 (예: ER001 → 1번 카드) */
+  let scanBuf = '', scanLast = 0;
+  function cardFromScan(raw) {
+    const t = String(raw).trim().toUpperCase();
+    const m = t.match(/^ER0*(\d+)$/);
+    if (m) return m[1];
+    const d = t.replace(/\D/g, '');
+    return d;
+  }
+  function applyScan(raw) {
+    const num = cardFromScan(raw);
+    if (!num) return;
+    if (S.screen === 'member') {
+      S.card = num.slice(0, 19); render(); beep();
+      document.querySelector('[data-act="checkMember"]').click();
+    } else if (S.screen === 'pay') {
+      S.card = num.slice(0, 19);
+      $('#cardNum').innerHTML = cardDisplay(); $('#payBtn').disabled = false;
+      beep(); doPay();
+    }
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!['member', 'pay'].includes(S.screen)) return;
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    const now = Date.now();
+    if (now - scanLast > 300) scanBuf = '';
+    scanLast = now;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const b = scanBuf; scanBuf = '';
+      if (b.length >= 2) applyScan(b);                       // 리더기로 빠르게 들어온 값
+      else if (!$('#payBtn').disabled) $('#payBtn').click(); // 직접 누른 번호 + Enter
+      return;
+    }
+    if (e.key.length === 1 && /[0-9A-Za-z-]/.test(e.key)) {
+      scanBuf += e.key;
+      // 숫자 키는 화면 키패드처럼 바로 보이게
+      if (/\d/.test(e.key) && S.card.length < 19) {
+        S.card += e.key; $('#cardNum').innerHTML = cardDisplay(); $('#payBtn').disabled = false;
+      }
+      if (/[A-Za-z]/.test(e.key)) { S.card = ''; $('#cardNum').innerHTML = cardDisplay(); }
+    } else if (e.key === 'Backspace') { pressKey('del'); }
   });
 
   /* ---------------- 자동 처음으로 ---------------- */

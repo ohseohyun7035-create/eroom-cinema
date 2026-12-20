@@ -721,7 +721,7 @@
       ${cur ? `<div class="row" style="margin-bottom:12px"><b style="font-size:18px">${esc(clsLabel(cur.name))}</b>
         <button class="btn ghost sm" data-a="renameClass">반 이름 바꾸기</button><button class="btn ghost sm" data-a="classSeats">이 반 좌석 지정하기</button><button class="btn red sm" data-a="delClass">반 삭제</button></div>` : ''}
       ${noCard.length ? `<div class="card" style="background:#fff8e6;border-color:#f3d28a"><div class="row"><span>💳 멤버십 카드가 없는 학생이 <b>${noCard.length}명</b> 있어요. 카드가 있어야 결제할 수 있어요.</span>
-        <button class="btn gold sm" data-a="bulkCards">카드 번호 한꺼번에 만들기</button></div></div>` : ''}
+        <button class="btn gold sm" data-a="bulkCards">카드 번호 주기 (1, 2, 3…)</button></div></div>` : ''}
       <div class="card tw">${list.length ? `<table class="t"><tr><th></th><th>이름</th><th>반</th><th>멤버십 카드</th><th>메모</th><th>상태</th><th></th></tr>${list.map((s) => `<tr>
         <td style="font-size:26px">${esc(s.avatar)}</td><td><b>${esc(s.name)}</b></td>
         <td>${s.class_id ? `<span class="badge" style="background:${classColor(s.class_id)};color:#1b1b1b">${esc(clsLabel(className(s.class_id)))}</span>` : '<span class="muted small">없음</span>'}</td>
@@ -849,34 +849,9 @@
   /* 카드 번호 한꺼번에 만들기 (만든 번호는 이때 한 번만 보여요) */
   async function bulkCards(students) {
     if (!students.length) return;
-    const made = [];
-    toast('카드 번호를 만드는 중…');
-    for (const s of students) {
-      for (let tryN = 0; tryN < 3; tryN++) {
-        const a = new Uint32Array(4); crypto.getRandomValues(a);
-        const num = [...a].map((x) => String(x % 10000).padStart(4, '0')).join('');
-        const { data } = await sb.rpc('teacher_add_card', { p_student: s.id, p_number: num, p_label: null });
-        if (data && data.ok) { made.push({ cls: className(s.class_id), name: s.name, num }); break; }
-      }
-    }
-    const fmtNum = (n) => n.replace(/(\d{4})(?=\d)/g, '$1-');
-    const box = openModal(`<h3>💳 만든 멤버십 카드 번호 (${made.length}명)</h3>
-      <p style="color:var(--bad);font-weight:800">이 번호는 지금 한 번만 보여요. 인쇄하거나 파일로 받아 두세요.</p>
-      <div class="tw" style="max-height:50vh;overflow:auto"><table class="t" id="cardTable"><tr><th>반</th><th>이름</th><th>카드 번호</th></tr>${made.map((m) => `<tr><td>${esc(clsLabel(m.cls))}</td><td><b>${esc(m.name)}</b></td><td style="font-family:monospace;font-size:17px">${fmtNum(m.num)}</td></tr>`).join('')}</table></div>
-      <div class="mfoot"><button class="btn ghost" data-k="csv">📥 엑셀(CSV)로 받기</button><button class="btn ghost" data-k="print">🖨️ 카드 인쇄</button><button class="btn gold" data-k="close">확인했어요</button></div>`, true);
-    box.onclick = (e) => {
-      const k = e.target.closest('[data-k]'); if (!k) return;
-      if (k.dataset.k === 'csv') {
-        const csv = '\ufeff반,이름,카드번호\n' + made.map((m) => `${clsLabel(m.cls)},${m.name},${fmtNum(m.num)}`).join('\n');
-        const aEl = document.createElement('a'); aEl.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); aEl.download = `EROOM_멤버십카드_${todayKST()}.csv`; aEl.click();
-      }
-      if (k.dataset.k === 'print') {
-        const w = window.open('', '_blank');
-        w.document.write(`<html><head><meta charset="utf-8"><title>EROOM 멤버십 카드</title><style>body{font-family:sans-serif;margin:10mm}.g{display:grid;grid-template-columns:repeat(2,86mm);gap:6mm}.c{width:86mm;height:54mm;border-radius:4mm;background:linear-gradient(135deg,#e3262f,#9f141b);color:#fff;padding:6mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;-webkit-print-color-adjust:exact;print-color-adjust:exact}.t{font-weight:900;font-size:5mm}.n{font-family:monospace;font-size:5.6mm;font-weight:700;letter-spacing:.5mm}.p{font-size:4.2mm;font-weight:700}</style></head><body><div class="g">${made.map((m) => `<div class="c"><div class="t">EROOM CINEMA 멤버십</div><div class="n">${fmtNum(m.num)}</div><div class="p">${esc(m.cls ? clsLabel(m.cls) + ' ' : '')}${esc(m.name)}</div></div>`).join('')}</div><script>onload=()=>print()<\/script></body></html>`);
-        w.document.close();
-      }
-      if (k.dataset.k === 'close') { closeModal(); show(); }
-    };
+    const r = await must(sb.rpc('teacher_number_cards', { p_mode: 'missing' }));
+    toast(`${(r || []).length}명에게 카드 번호를 줬어요. ‘멤버십 카드 관리’에서 확인·인쇄할 수 있어요.`);
+    show();
   }
 
   function studentForm(s = {}) {
@@ -900,41 +875,233 @@
   }
 
   /* ---------- 6. 멤버십 카드 ---------- */
+  const CARD_W = 85.6, CARD_H = 53.98;   // 실제 신용카드 크기(mm)
+  const DEFAULT_TPL = {
+    bg_url: null, bg_color: '#e3262f',
+    fields: {
+      title: { x: 6, y: 5, size: 4.2, color: '#ffffff', bold: true, show: true, text: 'EROOM CINEMA 멤버십' },
+      number: { x: 6, y: 14, size: 8, color: '#ffffff', bold: true, show: true },
+      class: { x: 6, y: 34, size: 3.8, color: '#ffffff', bold: false, show: true },
+      name: { x: 6, y: 40, size: 6, color: '#ffffff', bold: true, show: true },
+      barcode: { x: 44, y: 34, w: 36, h: 14, show: true, box: true },
+    },
+  };
+  const FIELD_NAMES = { title: '제목 글자', number: '카드 번호', class: '반', name: '이름', barcode: '바코드' };
+  const getTpl = () => {
+    const t = D.settings.card_template && D.settings.card_template.fields ? D.settings.card_template : {};
+    const out = JSON.parse(JSON.stringify(DEFAULT_TPL));
+    Object.assign(out, { bg_url: t.bg_url ?? null, bg_color: t.bg_color || out.bg_color });
+    Object.keys(out.fields).forEach((k) => Object.assign(out.fields[k], (t.fields || {})[k] || {}));
+    return out;
+  };
+  const barcodeValue = (code) => 'ER' + String(code).padStart(3, '0');
+  // 카드 한 장 (mm 단위, scale = 화면용 배율)
+  function cardFaceHTML(tpl, st, scale = 1, editable = false) {
+    const u = (mm) => `${(mm * scale).toFixed(3)}${scale === 1 ? 'mm' : 'px'}`;
+    const f = tpl.fields;
+    const txt = (k, value) => !f[k].show ? '' : `<div class="cf-field" data-f="${k}" style="left:${u(f[k].x)};top:${u(f[k].y)};font-size:${u(f[k].size)};color:${esc(f[k].color)};font-weight:${f[k].bold ? 900 : 600}">${esc(value)}</div>`;
+    const bc = !f.barcode.show ? '' : `<div class="cf-field cf-bc" data-f="barcode" style="left:${u(f.barcode.x)};top:${u(f.barcode.y)};width:${u(f.barcode.w)};height:${u(f.barcode.h)};${f.barcode.box ? `background:#fff;padding:${u(1)};border-radius:${u(1.2)};` : ''}">
+      ${E.barcodeSVG(barcodeValue(st.code), 50)}<div class="cf-bctext" style="font-size:${u(2.2)}">${esc(barcodeValue(st.code))}</div></div>`;
+    return `<div class="cf ${editable ? 'edit' : ''}" style="width:${u(CARD_W)};height:${u(CARD_H)};border-radius:${u(3.18)};background:${tpl.bg_url ? `url('${esc(tpl.bg_url)}') center/cover` : esc(tpl.bg_color)}">
+      ${txt('title', f.title.text || '')}${txt('number', st.code)}${txt('class', st.cls)}${txt('name', st.name)}${bc}</div>`;
+  }
+  const CARD_CSS = `.cf{position:relative;overflow:hidden;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:'Pretendard',sans-serif}
+    .cf-field{position:absolute;white-space:nowrap;line-height:1.1}
+    .cf-bc{display:flex;flex-direction:column;box-sizing:border-box}
+    .cf-bc svg{width:100%;flex:1;min-height:0;display:block}
+    .cf-bctext{text-align:center;font-family:monospace;color:#000;letter-spacing:.3px;line-height:1.1}`;
+
+  let cardTab = 'list';
   PAGES.cards = async (el) => {
-    const { data: cards } = await sb.from('cards').select('id,student_id,last4,label,active,created_at').order('created_at', { ascending: false });
-    el.innerHTML = head('💳 멤버십 카드 관리', '카드 번호는 암호화해서 저장해요. 등록 뒤에는 뒤 4자리만 보여요.', '<button class="btn gold" data-a="add">＋ 카드 등록</button>') + `
-      <div class="card tw">${(cards || []).length ? `<table class="t"><tr><th>학생</th><th>반</th><th>카드 번호</th><th>메모</th><th>등록일</th><th>상태</th><th></th></tr>${cards.map((c) => {
-        const s = D.students.find((x) => x.id === c.student_id) || {};
-        return `<tr><td><b>${esc(s.avatar || '')} ${esc(s.name || '-')}</b></td><td>${s.class_id ? esc(clsLabel(className(s.class_id))) : '-'}</td><td style="font-family:monospace;font-size:16px">****-****-****-${esc(c.last4)}</td><td>${esc(c.label || '')}</td><td>${fmt(c.created_at)}</td>
-          <td>${c.active ? '<span class="badge b-ok">사용 중</span>' : '<span class="badge b-off">정지</span>'}</td>
-          <td class="row end"><button class="btn ghost sm" data-a="toggle" data-id="${c.id}" data-v="${c.active}">${c.active ? '정지' : '다시 사용'}</button><button class="btn red sm" data-a="del" data-id="${c.id}">삭제</button></td></tr>`;
-      }).join('')}</table>` : '<div class="empty-s">등록된 카드가 없어요.</div>'}</div>`;
-    el.onclick = async (e) => {
+    const { data: cards } = await sb.from('cards').select('id,student_id,last4,code,label,active,created_at');
+    const byStu = {}; (cards || []).forEach((c) => { if (c.active) byStu[c.student_id] = c; });
+    const noCard = D.students.filter((s) => s.active && !byStu[s.id]).length;
+    const sorted = [...D.students].sort((a, b) => {
+      const ca = D.classes.findIndex((c) => c.id === a.class_id), cb = D.classes.findIndex((c) => c.id === b.class_id);
+      return (ca < 0 ? 999 : ca) - (cb < 0 ? 999 : cb) || (Number((byStu[a.id] || {}).code) || 9e9) - (Number((byStu[b.id] || {}).code) || 9e9) || a.name.localeCompare(b.name);
+    });
+    el.innerHTML = head('💳 멤버십 카드 관리', '학생마다 카드 번호(1, 2, 3…)를 주고, 바코드 카드를 디자인해서 인쇄해요.') + `
+      <div class="tabs-s"><button data-t="list" class="${cardTab === 'list' ? 'on' : ''}">카드 번호</button><button data-t="design" class="${cardTab === 'design' ? 'on' : ''}">카드 디자인(시안)</button><button data-t="print" class="${cardTab === 'print' ? 'on' : ''}">🖨️ 카드 인쇄</button></div>
+      <div id="cardPane"></div>`;
+    const pane = $('#cardPane');
+    el.onclick = (e) => { const t = e.target.closest('[data-t]'); if (t) { cardTab = t.dataset.t; show(); } };
+    if (cardTab === 'design') return cardDesigner(pane);
+    if (cardTab === 'print') return cardPrintPane(pane, sorted, byStu);
+
+    pane.innerHTML = `<div class="card"><h2>🔢 카드 번호 주기</h2>
+        <p class="muted" style="margin-top:0">학생이 키오스크에서 누르거나 바코드로 찍는 번호예요. 반 순서대로 1, 2, 3… 이렇게 줘요.</p>
+        <div class="row"><button class="btn gold" data-a="numMissing" ${noCard ? '' : 'disabled'}>카드 없는 학생 ${noCard}명에게 번호 주기</button>
+        <button class="btn red" data-a="numAll">모든 학생 번호를 1부터 다시 주기</button></div></div>
+      <div class="card"><h2>📶 바코드 카드 사용 반</h2>
+        <p class="muted" style="margin-top:0">바코드 카드를 쓰는 반을 골라 두면 ‘카드 인쇄’에서 그 반이 먼저 선택돼요. 키오스크는 어느 반이든 바코드 리더기로 찍으면 인식해요.</p>
+        <div class="row">${D.classes.length ? D.classes.map((c) => `<label class="check" style="border:2px solid var(--line);border-radius:12px;padding:8px 12px"><input type="checkbox" data-bc="${c.id}" ${c.barcode ? 'checked' : ''}> ${esc(clsLabel(c.name))}</label>`).join('') : '<span class="muted">반이 없어요.</span>'}</div></div>
+      <div class="card tw">${sorted.length ? `<table class="t"><tr><th>반</th><th>학생</th><th>카드 번호</th><th>바코드</th><th>상태</th><th></th></tr>${sorted.map((s) => {
+        const c = byStu[s.id];
+        return `<tr><td>${s.class_id ? esc(clsLabel(className(s.class_id))) : '-'}</td><td><b>${esc(s.avatar)} ${esc(s.name)}</b></td>
+          <td style="font-size:20px;font-weight:900">${c ? (c.code ? esc(c.code) : `<span class="small muted">****${esc(c.last4)}</span>`) : '<span class="badge b-bad">없음</span>'}</td>
+          <td class="small" style="font-family:monospace">${c && c.code ? esc(barcodeValue(c.code)) : '-'}</td>
+          <td>${!s.active ? '<span class="badge b-off">사용 안 함</span>' : c ? '<span class="badge b-ok">사용 중</span>' : ''}</td>
+          <td class="row end"><button class="btn ghost sm" data-a="setNum" data-id="${s.id}">${c ? '번호 바꾸기' : '번호 주기'}</button>${c ? `<button class="btn red sm" data-a="delCard" data-id="${c.id}">카드 삭제</button>` : ''}</td></tr>`;
+      }).join('')}</table>` : '<div class="empty-s">학생이 없어요. ‘반·학생 관리’에서 명단을 먼저 올려 주세요.</div>'}</div>`;
+    pane.onchange = async (e) => {
+      const c = e.target.closest('[data-bc]'); if (!c) return;
+      await must(sb.from('classes').update({ barcode: c.checked }).eq('id', c.dataset.bc), '저장했어요.'); await loadBase();
+    };
+    pane.onclick = async (e) => {
       const b = e.target.closest('[data-a]'); if (!b) return;
-      if (b.dataset.a === 'add') cardForm();
-      if (b.dataset.a === 'toggle') { await must(sb.from('cards').update({ active: b.dataset.v !== 'true' }).eq('id', b.dataset.id), '바꿨어요.'); show(); }
-      if (b.dataset.a === 'del') { if (await confirmBox('카드 삭제', '이 카드를 삭제할까요? 이 번호로는 더 이상 결제할 수 없어요.', '삭제')) { await must(sb.from('cards').delete().eq('id', b.dataset.id), '삭제했어요.'); show(); } }
+      const a = b.dataset.a;
+      if (a === 'numMissing' || a === 'numAll') {
+        if (a === 'numAll' && !(await confirmBox('번호 다시 주기', '모든 학생의 카드를 지우고 반 순서대로 1번부터 새 번호를 줘요.<br>이미 인쇄한 카드는 쓸 수 없게 돼요. 계속할까요?', '다시 주기'))) return;
+        const r = await must(sb.rpc('teacher_number_cards', { p_mode: a === 'numAll' ? 'all' : 'missing' }));
+        toast(`${(r || []).length}명에게 번호를 줬어요.`); show();
+      }
+      if (a === 'setNum') {
+        const st = D.students.find((x) => x.id === b.dataset.id), c = byStu[st.id];
+        const used = new Set((cards || []).filter((x) => x.code && x.student_id !== st.id).map((x) => Number(x.code)));
+        let next = 1; while (used.has(next)) next++;
+        const box = openModal(`<h3>${esc(st.name)} 카드 번호</h3><div class="field"><label>카드 번호 (숫자)</label><input type="text" id="nn" inputmode="numeric" value="${c && c.code ? esc(c.code) : next}" style="font-size:28px;font-weight:900;width:160px"></div>
+          <p class="small muted">비어 있는 가장 작은 번호: <b>${next}</b>. 번호를 바꾸면 예전 번호(카드)로는 결제할 수 없어요.</p>
+          <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="ns">저장</button></div>`);
+        $('[data-x]', box).onclick = closeModal;
+        $('#ns', box).onclick = async () => {
+          const r = await must(sb.rpc('teacher_set_card_number', { p_student: st.id, p_number: $('#nn').value }));
+          if (!r.ok) return toast(r.code === 'card_duplicate' ? '다른 학생이 쓰는 번호예요.' : '숫자로 넣어 주세요.', true);
+          toast('저장했어요.'); closeModal(); show();
+        };
+      }
+      if (a === 'delCard') { if (await confirmBox('카드 삭제', '이 카드를 삭제할까요? 이 번호로는 더 이상 결제할 수 없어요.', '삭제')) { await must(sb.from('cards').delete().eq('id', b.dataset.id), '삭제했어요.'); show(); } }
     };
   };
   function cardForm(studentId) {
-    const box = openModal(`<h3>멤버십 카드 등록</h3>
-      <div class="field"><label>학생</label><select id="cs">${D.students.map((s) => `<option value="${s.id}" ${s.id === studentId ? 'selected' : ''}>${esc(s.avatar)} ${esc(s.name)}${s.class_id ? ' (' + esc(clsLabel(className(s.class_id))) + ')' : ''}</option>`).join('')}</select></div>
-      <div class="field"><label>카드 번호 (숫자 4~16자리)</label><div class="row"><input type="text" id="cn" inputmode="numeric" maxlength="19" placeholder="예: 1234 5678 9012 3456" style="flex:1;font-size:20px;letter-spacing:1px"><button type="button" class="btn ghost" id="cg">🎲 자동 만들기</button></div>
-        <div class="hint">학생이 키패드로 누를 번호예요. 실물 카드에 적어 줄 수 있게 <b>저장 전에 꼭 적어 두세요</b> — 저장한 뒤에는 뒤 4자리만 보여요.</div></div>
-      <div class="field"><label>메모 (선택)</label><input type="text" id="cl" placeholder="예: 파란 카드"></div>
-      <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="csave">등록</button></div>`);
-    $('[data-x]', box).onclick = closeModal;
-    $('#cg', box).onclick = () => {
-      const a = new Uint32Array(4); crypto.getRandomValues(a);
-      $('#cn').value = [...a].map((x) => String(x % 10000).padStart(4, '0')).join(' ');
+    PAGE = 'cards'; cardTab = 'list'; location.hash = 'cards'; show();
+    if (studentId) setTimeout(() => { const b = document.querySelector(`[data-a="setNum"][data-id="${studentId}"]`); if (b) b.click(); }, 500);
+  }
+
+  /* 카드 디자인(시안) 편집기 */
+  async function cardDesigner(pane) {
+    const tpl = getTpl();
+    const SC = 5; // 화면 배율: 1mm = 5px
+    let sel = 'number';
+    const sample = { code: '7', cls: '이룸1반', name: '홍길동' };
+    pane.innerHTML = `<style>${CARD_CSS} .cf.edit .cf-field{cursor:move;outline:1px dashed rgba(0,0,0,.25)} .cf.edit .cf-field.sel{outline:2px solid #1b1b1f;outline-offset:1px}</style>
+      <div class="grid g2" style="grid-template-columns:auto 1fr">
+        <div class="card"><h2>미리보기 <span class="small muted">(글자·바코드를 끌어서 옮겨요)</span></h2>
+          <div id="cfBox" style="touch-action:none;display:inline-block;box-shadow:0 6px 20px rgba(0,0,0,.2);border-radius:16px"></div>
+          <p class="small muted">실제 크기 85.6 × 53.98mm (신용카드와 같아요)</p></div>
+        <div class="card"><h2>시안(배경) 사진</h2>
+          <div class="img-pick"><div class="img-prev" id="pv" style="width:150px;height:95px">${tpl.bg_url ? `<img src="${esc(tpl.bg_url)}">` : '💳'}</div>
+            <div style="flex:1;min-width:0">${pasteFieldsHTML('가로 카드(85.6×54mm 비율) 사진이 가장 잘 맞아요.')}
+            <div class="row" style="margin-top:6px"><label class="small">사진이 없을 때 바탕색 <input type="color" id="bgc" value="${esc(tpl.bg_color)}"></label>${tpl.bg_url ? '<button class="btn red sm" id="bgDel">시안 사진 지우기</button>' : ''}</div></div></div>
+          <h2 style="margin-top:16px">보일 항목</h2>
+          <div class="chips" id="fChips">${Object.keys(FIELD_NAMES).map((k) => `<label class="chip ${tpl.fields[k].show ? 'on' : ''}"><input type="checkbox" data-show="${k}" ${tpl.fields[k].show ? 'checked' : ''} style="display:none">${FIELD_NAMES[k]}</label>`).join('')}</div>
+          <div id="fProps" style="margin-top:12px"></div>
+          <div class="row" style="margin-top:16px"><button class="btn gold" id="tplSave">디자인 저장</button><button class="btn ghost" id="tplReset">처음 디자인으로</button></div></div></div>`;
+    const img = setupImagePaste(pane);
+    const draw = () => {
+      $('#cfBox', pane).innerHTML = cardFaceHTML(tpl, sample, SC, true);
+      $$('.cf-field', pane).forEach((x) => x.classList.toggle('sel', x.dataset.f === sel));
+      const f = tpl.fields[sel];
+      $('#fProps', pane).innerHTML = `<b>${FIELD_NAMES[sel]}</b> <span class="small muted">(미리보기에서 눌러 고르기)</span><div class="row" style="margin-top:6px">
+        <label class="small">왼쪽 <input type="number" step="0.5" data-p="x" value="${f.x}" style="width:80px"> mm</label>
+        <label class="small">위 <input type="number" step="0.5" data-p="y" value="${f.y}" style="width:80px"> mm</label>
+        ${sel === 'barcode' ? `<label class="small">너비 <input type="number" step="0.5" data-p="w" value="${f.w}" style="width:80px"> mm</label><label class="small">높이 <input type="number" step="0.5" data-p="h" value="${f.h}" style="width:80px"> mm</label>
+          <label class="check small"><input type="checkbox" data-p="box" ${f.box ? 'checked' : ''}> 흰 바탕</label>`
+        : `<label class="small">글자 크기 <input type="number" step="0.2" data-p="size" value="${f.size}" style="width:80px"> mm</label><label class="small">색 <input type="color" data-p="color" value="${esc(f.color)}"></label>
+          <label class="check small"><input type="checkbox" data-p="bold" ${f.bold ? 'checked' : ''}> 굵게</label>`}
+        ${sel === 'title' ? `<label class="small" style="flex-basis:100%">글자 <input type="text" data-p="text" value="${esc(f.text || '')}"></label>` : ''}</div>`;
     };
-    $('#csave', box).onclick = async () => {
-      const num = $('#cn').value.replace(/\D/g, '');
-      if (num.length < 4 || num.length > 16) return toast('카드 번호는 숫자 4~16자리로 넣어 주세요.', true);
-      const r = await must(sb.rpc('teacher_add_card', { p_student: $('#cs').value, p_number: num, p_label: $('#cl').value.trim() || null }));
-      if (!r.ok) return toast(r.code === 'card_duplicate' ? '이미 등록된 카드 번호예요. 다른 번호를 써 주세요.' : '카드 번호를 확인해 주세요.', true);
-      toast('카드를 등록했어요.'); closeModal(); show();
+    draw();
+    new MutationObserver(() => { const im = $('#pv img', pane); if (im) { tpl.bg_url = im.src; draw(); } }).observe($('#pv', pane), { childList: true });
+    $('#bgc', pane).oninput = (e) => { tpl.bg_color = e.target.value; draw(); };
+    if ($('#bgDel', pane)) $('#bgDel', pane).onclick = () => { tpl.bg_url = null; img.file = null; img.url = null; $('#pv', pane).innerHTML = '💳'; draw(); };
+    $('#fChips', pane).onchange = (e) => { const k = e.target.dataset.show; if (!k) return; tpl.fields[k].show = e.target.checked; e.target.parentElement.classList.toggle('on', e.target.checked); if (e.target.checked) sel = k; draw(); };
+    $('#fProps', pane).oninput = (e) => {
+      const p = e.target.dataset.p; if (!p) return;
+      const f = tpl.fields[sel];
+      f[p] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' ? Number(e.target.value) : e.target.value;
+      $('#cfBox', pane).innerHTML = cardFaceHTML(tpl, sample, SC, true);
+      $$('.cf-field', pane).forEach((x) => x.classList.toggle('sel', x.dataset.f === sel));
     };
+    // 끌어서 옮기기
+    let drag = null;
+    $('#cfBox', pane).onpointerdown = (e) => {
+      const fEl = e.target.closest('.cf-field'); if (!fEl) return;
+      e.preventDefault();
+      sel = fEl.dataset.f; const f = tpl.fields[sel];
+      drag = { sx: e.clientX, sy: e.clientY, x: f.x, y: f.y };
+      $$('.cf-field', pane).forEach((x) => x.classList.toggle('sel', x.dataset.f === sel));
+    };
+    $('#cfBox', pane).onpointermove = (e) => {
+      if (!drag) return;
+      const f = tpl.fields[sel];
+      f.x = Math.round((drag.x + (e.clientX - drag.sx) / SC) * 2) / 2;
+      f.y = Math.round((drag.y + (e.clientY - drag.sy) / SC) * 2) / 2;
+      const el2 = $(`.cf-field[data-f="${sel}"]`, pane); el2.style.left = f.x * SC + 'px'; el2.style.top = f.y * SC + 'px';
+    };
+    const endDrag = () => { if (drag) { drag = null; draw(); } };
+    $('#cfBox', pane).onpointerup = endDrag; $('#cfBox', pane).onpointerleave = endDrag;
+    $('#tplReset', pane).onclick = async () => {
+      if (!(await confirmBox('처음 디자인으로', '글자·바코드 위치를 처음 상태로 되돌릴까요? (시안 사진은 그대로예요)', '되돌리기', false))) return;
+      const bg = tpl.bg_url; Object.assign(tpl, JSON.parse(JSON.stringify(DEFAULT_TPL)), { bg_url: bg }); draw();
+    };
+    $('#tplSave', pane).onclick = async () => {
+      $('#tplSave', pane).disabled = true;
+      try {
+        const up = await img.resolve('cards');
+        if (up !== undefined) tpl.bg_url = up;
+        if (tpl.bg_url && tpl.bg_url.startsWith('blob:')) tpl.bg_url = null;
+        await must(sb.from('settings').upsert({ key: 'card_template', value: tpl }), '카드 디자인을 저장했어요.');
+        await loadBase(); show();
+      } catch (er) { $('#tplSave', pane).disabled = false; }
+    };
+  }
+
+  /* 카드 인쇄 (A4, 실제 카드 크기, 한 장에 10명) */
+  function cardPrintPane(pane, sorted, byStu) {
+    const picked = new Set(D.classes.filter((c) => c.barcode).map((c) => c.id));
+    if (!picked.size) D.classes.forEach((c) => picked.add(c.id));
+    const draw = () => {
+      const list = sorted.filter((s) => s.active && byStu[s.id] && byStu[s.id].code && (picked.has(s.class_id) || (picked.has('none') && !s.class_id)));
+      const noCode = sorted.filter((s) => s.active && byStu[s.id] && !byStu[s.id].code && (picked.has(s.class_id))).length;
+      const pages = Math.ceil(list.length / 10);
+      pane.innerHTML = `<style>${CARD_CSS}</style><div class="card"><h2>어느 반 카드를 인쇄할까요?</h2>
+        <div class="row">${D.classes.map((c) => `<label class="check" style="border:2px solid var(--line);border-radius:12px;padding:8px 12px"><input type="checkbox" data-pc="${c.id}" ${picked.has(c.id) ? 'checked' : ''}> ${esc(clsLabel(c.name))}${c.barcode ? ' <span class="badge b-blue">바코드</span>' : ''}</label>`).join('')}
+          ${sorted.some((s) => !s.class_id) ? `<label class="check" style="border:2px solid var(--line);border-radius:12px;padding:8px 12px"><input type="checkbox" data-pc="none" ${picked.has('none') ? 'checked' : ''}> 반 없음</label>` : ''}</div>
+        <p style="font-size:17px"><b>${list.length}명</b> · A4 <b>${pages}장</b> (한 장에 최대 10장, 2줄 × 5칸)</p>
+        ${noCode ? `<p class="small" style="color:var(--bad)">예전 방식(긴 번호) 카드 ${noCode}명은 번호를 알 수 없어 빠졌어요. ‘카드 번호’ 탭에서 번호를 다시 주세요.</p>` : ''}
+        <button class="btn gold" id="doPrint" ${list.length ? '' : 'disabled'}>🖨️ 인쇄하기</button>
+        <p class="small muted">인쇄 창에서 <b>배율 100%(실제 크기)</b>, 용지 A4, 여백 ‘없음’, ‘배경 그래픽’ 켜기로 인쇄하면 실제 신용카드(85.6 × 53.98mm)와 같은 크기로 나와요.</p></div>
+        <div class="card"><h2>미리보기</h2><div style="display:flex;flex-wrap:wrap;gap:12px">${list.slice(0, 10).map((s) => cardFaceHTML(getTpl(), { code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name }, 3.2)).join('') || '<span class="muted">인쇄할 학생이 없어요.</span>'}</div></div>`;
+      pane.onchange = (e) => { const c = e.target.closest('[data-pc]'); if (!c) return; if (c.checked) picked.add(c.dataset.pc); else picked.delete(c.dataset.pc); draw(); };
+      $('#doPrint', pane).onclick = () => printCards(list.map((s) => ({ code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name })));
+    };
+    draw();
+  }
+  function printCards(items) {
+    const tpl = getTpl();
+    const gap = 2, cols = 2, rows = 5;
+    const mx = (210 - cols * CARD_W - (cols - 1) * gap) / 2, my = (297 - rows * CARD_H - (rows - 1) * gap) / 2;
+    const pages = [];
+    for (let i = 0; i < items.length; i += 10) pages.push(items.slice(i, i + 10));
+    const w = window.open('', '_blank');
+    if (!w) return toast('팝업이 막혀 있어요. 팝업을 허용해 주세요.', true);
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>EROOM 멤버십 카드 인쇄</title>
+      <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+      <style>@page{size:A4 portrait;margin:0} html,body{margin:0;padding:0} body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      .page{width:210mm;height:297mm;position:relative;page-break-after:always;overflow:hidden}
+      .page:last-child{page-break-after:auto}
+      .slot{position:absolute}
+      .slot .cf{outline:0.1mm dashed #bbb;outline-offset:0.6mm}
+      ${CARD_CSS}
+      @media screen{body{background:#888}.page{background:#fff;margin:10px auto;box-shadow:0 2px 10px rgba(0,0,0,.4)}}</style></head><body>
+      ${pages.map((pg) => `<div class="page">${pg.map((it, i) => { const c = i % cols, r = Math.floor(i / cols);
+        return `<div class="slot" style="left:${(mx + c * (CARD_W + gap)).toFixed(2)}mm;top:${(my + r * (CARD_H + gap)).toFixed(2)}mm">${cardFaceHTML(tpl, it, 1)}</div>`; }).join('')}</div>`).join('')}
+      <script>
+        const imgs = ${JSON.stringify(tpl.bg_url ? [tpl.bg_url] : [])};
+        Promise.all(imgs.map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u; })))
+          .then(() => document.fonts.ready).then(() => setTimeout(() => print(), 300));
+      <\/script></body></html>`);
+    w.document.close();
   }
 
   /* ---------- 7. 스낵 관리 ---------- */
