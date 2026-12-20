@@ -503,7 +503,9 @@
 
   const CLASS_COLORS = ['#f0a35e', '#9b8fd6', '#6fb7e0', '#7cc98f', '#e57f8f', '#e0c14f', '#5db5a8', '#c78bd1', '#8aa1e6', '#d98b5f'];
   const classColor = (cid) => CLASS_COLORS[Math.max(0, D.classes.findIndex((c) => c.id === cid)) % CLASS_COLORS.length];
+  const clsLabel = (n) => !n ? '' : /^\d+$/.test(String(n)) ? `이룸${n}반` : `${n}반`;
   const className = (cid) => (D.classes.find((c) => c.id === cid) || {}).name || '';
+  const normClass = (n) => String(n || '').trim().replace(/^이룸\s*/, '').replace(/\s*반$/, '').replace(/\s/g, '').replace('–', '-');
   async function seatLayout(pane) {
     const scr = D.screens.find((s) => s.id === SEATS.screen);
     const [{ data: settings }, { data: assigned }] = await Promise.all([
@@ -527,15 +529,15 @@
         else if (owner[code]) {
           cls = 'stu'; style = `background:${classColor(owner[code])};border-color:rgba(0,0,0,.15);color:#1b1b1b`;
           if (SEATS.tool === 'class' && SEATS.cls && owner[code] !== SEATS.cls) style += ';opacity:.45';
-          label = esc(className(owner[code]));
+          label = esc(/^\d+$/.test(className(owner[code])) ? className(owner[code]) + '반' : className(owner[code]));
         }
-        grid += `<button class="s ${cls}" data-seat="${code}" data-ri="${ri}" data-ci="${ci}" style="${style}" title="${code}${owner[code] ? ' · ' + esc(className(owner[code])) + '반' : ''}">${label}</button>`;
+        grid += `<button class="s ${cls}" data-seat="${code}" data-ri="${ri}" data-ci="${ci}" style="${style}" title="${code}${owner[code] ? ' · ' + esc(clsLabel(className(owner[code]))) : ''}">${label}</button>`;
       });
       grid += `<button class="slabel" data-row="${row.label}">${row.label}</button></div>`;
     });
     const counts = {}; (assigned || []).forEach((x) => (counts[x.class_id] = (counts[x.class_id] || 0) + 1));
     const stuCount = (cid) => D.students.filter((x) => x.class_id === cid && x.active).length;
-    const summary = D.classes.length ? D.classes.map((c) => `<span class="badge" style="background:${classColor(c.id)};color:#1b1b1b">${esc(c.name)}반 · 학생 ${stuCount(c.id)}명 · 좌석 ${counts[c.id] || 0}석</span>`).join(' ')
+    const summary = D.classes.length ? D.classes.map((c) => `<span class="badge" style="background:${classColor(c.id)};color:#1b1b1b">${esc(clsLabel(c.name))} · 학생 ${stuCount(c.id)}명 · 좌석 ${counts[c.id] || 0}석</span>`).join(' ')
       : '<span class="muted small">아직 반이 없어요. ‘반·학생 관리’에서 반과 명단을 먼저 올려 주세요.</span>';
     pane.innerHTML = `<div class="card">
       <div class="row" style="margin-bottom:12px"><label class="muted" style="font-weight:800">상영관</label><select id="scrSel" style="width:auto">${D.screens.map((x) => `<option value="${x.id}" ${x.id === scr.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
@@ -547,7 +549,7 @@
         <button class="tool ${SEATS.tool === 'common' ? 'on' : ''}" data-tool="common"><i style="background:#fff;border:2px solid #b9b9c4"></i>지정 해제(공통 좌석)</button>
       </div>
       ${SEATS.tool === 'class' ? (D.classes.length ? `<div class="row" style="margin-bottom:12px;background:#fdecec;padding:10px 12px;border-radius:12px">
-        <b>반</b><div class="chips">${D.classes.map((c) => `<button class="chip ${c.id === SEATS.cls ? 'on' : ''}" data-cls="${c.id}" style="border-left:10px solid ${classColor(c.id)}">${esc(c.name)}반 (${stuCount(c.id)}명)</button>`).join('')}</div>
+        <b>반</b><div class="chips">${D.classes.map((c) => `<button class="chip ${c.id === SEATS.cls ? 'on' : ''}" data-cls="${c.id}" style="border-left:10px solid ${classColor(c.id)}">${esc(clsLabel(c.name))} (${stuCount(c.id)}명)</button>`).join('')}</div>
         ${SEATS.cls && counts[SEATS.cls] ? '<button class="btn red sm" data-a="clearCls">이 반 좌석 모두 해제</button>' : ''}</div>
         <p class="small muted" style="margin-top:-4px">좌석을 누를 때마다 이 반 좌석으로 넣었다 뺐다 해요. 반 좌석이 정해진 상영관에서는 그 반 학생 카드로 <b>자기 반 좌석만</b> 결제돼요. 다른 반 학생이 고르면 결제할 때 막혀요.</p>`
         : '<div class="card" style="background:#fdecec">먼저 ‘반·학생 관리’에서 반과 학생 명단을 올려 주세요.</div>') : ''}
@@ -568,7 +570,7 @@
       const ch = e.target.closest('[data-cls]');
       if (ch) { SEATS.cls = ch.dataset.cls; return seatLayout(pane); }
       if (e.target.closest('[data-a="clearCls"]')) {
-        if (!(await confirmBox('반 좌석 해제', `${esc(className(SEATS.cls))}반의 ${esc(scr.name)} 좌석 지정을 모두 해제할까요?`, '해제'))) return;
+        if (!(await confirmBox('반 좌석 해제', `${esc(clsLabel(className(SEATS.cls)))}의 ${esc(scr.name)} 좌석 지정을 모두 해제할까요?`, '해제'))) return;
         await must(sb.from('class_seats').delete().eq('class_id', SEATS.cls).eq('screen_id', scr.id), '해제했어요.');
         return seatLayout(pane);
       }
@@ -714,15 +716,15 @@
     el.innerHTML = head('🧒 반·학생 관리', '반을 만들고 학생 명단을 올려요. 학생은 결제할 때 넣는 멤버십 카드 번호로 확인돼요.',
       '<button class="btn ghost" data-a="addClass">＋ 반 만들기</button><button class="btn gold" data-a="upload">📋 명단 올리기</button>') + `
       <div class="tabs-s"><button data-f="all" class="${clsFilter === 'all' ? 'on' : ''}">전체 (${D.students.length})</button>
-        ${D.classes.map((c) => `<button data-f="${c.id}" class="${clsFilter === c.id ? 'on' : ''}" style="border-left:8px solid ${classColor(c.id)}">${esc(c.name)}반 (${D.students.filter((x) => x.class_id === c.id).length})</button>`).join('')}
+        ${D.classes.map((c) => `<button data-f="${c.id}" class="${clsFilter === c.id ? 'on' : ''}" style="border-left:8px solid ${classColor(c.id)}">${esc(clsLabel(c.name))} (${D.students.filter((x) => x.class_id === c.id).length})</button>`).join('')}
         ${D.students.some((x) => !x.class_id) ? `<button data-f="none" class="${clsFilter === 'none' ? 'on' : ''}">반 없음 (${D.students.filter((x) => !x.class_id).length})</button>` : ''}</div>
-      ${cur ? `<div class="row" style="margin-bottom:12px"><b style="font-size:18px">${esc(cur.name)}반</b>
+      ${cur ? `<div class="row" style="margin-bottom:12px"><b style="font-size:18px">${esc(clsLabel(cur.name))}</b>
         <button class="btn ghost sm" data-a="renameClass">반 이름 바꾸기</button><button class="btn ghost sm" data-a="classSeats">이 반 좌석 지정하기</button><button class="btn red sm" data-a="delClass">반 삭제</button></div>` : ''}
       ${noCard.length ? `<div class="card" style="background:#fff8e6;border-color:#f3d28a"><div class="row"><span>💳 멤버십 카드가 없는 학생이 <b>${noCard.length}명</b> 있어요. 카드가 있어야 결제할 수 있어요.</span>
         <button class="btn gold sm" data-a="bulkCards">카드 번호 한꺼번에 만들기</button></div></div>` : ''}
       <div class="card tw">${list.length ? `<table class="t"><tr><th></th><th>이름</th><th>반</th><th>멤버십 카드</th><th>메모</th><th>상태</th><th></th></tr>${list.map((s) => `<tr>
         <td style="font-size:26px">${esc(s.avatar)}</td><td><b>${esc(s.name)}</b></td>
-        <td>${s.class_id ? `<span class="badge" style="background:${classColor(s.class_id)};color:#1b1b1b">${esc(className(s.class_id))}반</span>` : '<span class="muted small">없음</span>'}</td>
+        <td>${s.class_id ? `<span class="badge" style="background:${classColor(s.class_id)};color:#1b1b1b">${esc(clsLabel(className(s.class_id)))}</span>` : '<span class="muted small">없음</span>'}</td>
         <td>${cc[s.id] ? `<span class="badge b-ok">${cc[s.id]}장</span>` : '<span class="badge b-bad">없음</span>'}</td>
         <td class="small muted">${esc(s.note || '')}</td><td>${s.active ? '<span class="badge b-ok">사용</span>' : '<span class="badge b-off">사용 안 함</span>'}</td>
         <td class="row end"><button class="btn ghost sm" data-a="card" data-id="${s.id}">카드</button><button class="btn ghost sm" data-a="edit" data-id="${s.id}">수정</button><button class="btn red sm" data-a="del" data-id="${s.id}">삭제</button></td></tr>`).join('')}</table>`
@@ -733,18 +735,18 @@
       const s = D.students.find((x) => x.id === b.dataset.id);
       const a = b.dataset.a;
       if (a === 'addClass' || a === 'renameClass') {
-        const box = openModal(`<h3>${a === 'addClass' ? '반 만들기' : '반 이름 바꾸기'}</h3><div class="field"><label>반 이름</label><input type="text" id="cn" value="${a === 'renameClass' ? esc(cur.name) : ''}" placeholder="예: 5-6"></div>
+        const box = openModal(`<h3>${a === 'addClass' ? '반 만들기' : '반 이름 바꾸기'}</h3><div class="field"><label>반 이름</label><input type="text" id="cn" value="${a === 'renameClass' ? esc(cur.name) : ''}" placeholder="예: 1 (이룸1반은 1)"></div>
           <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="cs">저장</button></div>`);
         $('[data-x]', box).onclick = closeModal;
         $('#cs', box).onclick = async () => {
-          const name = $('#cn').value.trim().replace(/반$/, ''); if (!name) return;
+          const name = normClass($('#cn').value); if (!name) return;
           if (a === 'addClass') { const d = await must(sb.from('classes').insert({ name, sort: D.classes.length + 1 }).select().single(), '반을 만들었어요.'); clsFilter = d.id; }
           else await must(sb.from('classes').update({ name }).eq('id', cur.id), '바꿨어요.');
           closeModal(); await loadBase(); show();
         };
       }
       if (a === 'delClass') {
-        if (!(await confirmBox('반 삭제', `${esc(cur.name)}반을 삭제할까요?<br>이 반의 좌석 지정은 지워지고, 학생들은 ‘반 없음’으로 남아요.`, '삭제'))) return;
+        if (!(await confirmBox('반 삭제', `${esc(clsLabel(cur.name))}을 삭제할까요?<br>이 반의 좌석 지정은 지워지고, 학생들은 ‘반 없음’으로 남아요.`, '삭제'))) return;
         await must(sb.from('classes').delete().eq('id', cur.id), '삭제했어요.'); clsFilter = 'all'; await loadBase(); show();
       }
       if (a === 'classSeats') { SEATS.tab = 'layout'; SEATS.tool = 'class'; SEATS.cls = cur.id; PAGE = 'seats'; location.hash = 'seats'; show(); }
@@ -766,29 +768,30 @@
       cells = cells.map((x) => String(x ?? '').trim()).filter((x) => x !== '');
       if (!cells.length) return;
       if (cells.some((x) => /^(이름|성명|학생|반|학년반|번호)$/.test(x))) return; // 머리글 줄
+      // 반 이름처럼 보이는 칸: 이룸1반, 1반, 5-6, 5학년 6반, (반을 고르지 않았을 때) 1
+      const classLike = (x) => /^이룸\s*\d+\s*반?$/.test(x) || /^\d+\s*반$/.test(x) || /^\d+\s*[-–]\s*\d+$/.test(x) || /^\d+\s*학년\s*\d+\s*반$/.test(x) || (!defaultClass && /^\d{1,2}$/.test(x));
       let cls = defaultClass, name;
-      const classLike = (x) => /^\d+\s*[-–]\s*\d+$/.test(x) || /^\d+\s*학년\s*\d+\s*반$/.test(x) || /반$/.test(x);
       if (cells.length >= 2 && classLike(cells[0])) {
-        cls = cells[0].replace(/\s*학년\s*/, '-').replace(/\s*반$/, '').replace(/\s/g, '').replace('–', '-');
+        cls = normClass(cells[0].replace(/\s*학년\s*/, '-'));
         name = /^\d+$/.test(cells[1]) && cells[2] ? cells[2] : cells[1];
       } else name = /^\d+$/.test(cells[0]) && cells[1] ? cells[1] : cells[0];
-      if (name) out.push({ cls, name: name.slice(0, 20) });
+      if (name && !/^\d+$/.test(name)) out.push({ cls, name: name.slice(0, 20) });
     });
     return out;
   }
   function uploadRoster(classId) {
     const box = openModal(`<h3>📋 학생 명단 올리기</h3>
-      <div class="field"><label>어느 반 명단인가요?</label><select id="rc"><option value="">파일·글에 적힌 반을 따를게요</option>${D.classes.map((c) => `<option value="${esc(c.name)}" ${c.id === classId ? 'selected' : ''}>${esc(c.name)}반</option>`).join('')}<option value="__new">＋ 새 반 이름 직접 입력</option></select>
-        <input type="text" id="rcNew" placeholder="예: 5-6" style="display:none;margin-top:6px"></div>
-      <div class="field"><label>방법 1. 이름 붙여넣기 (한 줄에 한 명)</label><textarea id="rt" style="min-height:140px" placeholder="홍길동\n김민준\n이서연\n\n여러 반을 한 번에: 5-6 홍길동 / 2-4 김민준 처럼 반을 앞에 써도 돼요."></textarea></div>
+      <div class="field"><label>어느 반 명단인가요?</label><select id="rc"><option value="">파일·글에 적힌 반을 따를게요</option>${D.classes.map((c) => `<option value="${esc(c.name)}" ${c.id === classId ? 'selected' : ''}>${esc(clsLabel(c.name))}</option>`).join('')}<option value="__new">＋ 새 반 이름 직접 입력</option></select>
+        <input type="text" id="rcNew" placeholder="예: 1 (이룸1반은 1)" style="display:none;margin-top:6px"></div>
+      <div class="field"><label>방법 1. 이름 붙여넣기 (한 줄에 한 명)</label><textarea id="rt" style="min-height:140px" placeholder="홍길동\n김민준\n이서연\n\n여러 반을 한 번에 올릴 때는 반 번호를 앞에 써요.\n1 홍길동  (이룸1반)\n2 김민준  (이룸2반)"></textarea></div>
       <div class="field"><label>방법 2. 엑셀·CSV 파일</label><input type="file" id="rf" accept=".xlsx,.xls,.csv,.txt">
-        <div class="hint">첫 번째 열에 이름, 또는 <b>반 | 이름</b> 두 열로 된 파일이면 돼요. 머리글 줄(반, 이름)은 자동으로 건너뛰어요.</div></div>
+        <div class="hint">첫 번째 열에 이름, 또는 <b>반 | 이름</b> 두 열(반은 1, 2, 3 또는 이룸1반)로 된 파일이면 돼요. 머리글 줄(반, 이름)은 자동으로 건너뛰어요.</div></div>
       <div id="rp" class="small"></div>
       <div class="mfoot"><button class="btn ghost" data-x>취소</button><button class="btn gold" id="rs">올리기</button></div>`, true);
     $('[data-x]', box).onclick = closeModal;
     $('#rc', box).onchange = (e) => { $('#rcNew', box).style.display = e.target.value === '__new' ? '' : 'none'; preview(); };
     let fileRows = [];
-    const getDefault = () => { const v = $('#rc', box).value; return v === '__new' ? $('#rcNew', box).value.trim().replace(/반$/, '') : v; };
+    const getDefault = () => { const v = $('#rc', box).value; return v === '__new' ? normClass($('#rcNew', box).value) : v; };
     const collect = () => {
       const textRows = $('#rt', box).value.split(/\n/).map((l) => l.split(/[\t,]|\s+/));
       return parseRoster(textRows.concat(fileRows), getDefault());
@@ -797,7 +800,7 @@
       const list = collect();
       const byCls = {};
       list.forEach((x) => (byCls[x.cls || '(반 없음)'] = (byCls[x.cls || '(반 없음)'] || 0) + 1));
-      $('#rp', box).innerHTML = list.length ? '올릴 학생: ' + Object.entries(byCls).map(([k, v]) => `<b>${esc(k)}${k.startsWith('(') ? '' : '반'}</b> ${v}명`).join(', ') : '';
+      $('#rp', box).innerHTML = list.length ? '올릴 학생: ' + Object.entries(byCls).map(([k, v]) => `<b>${k.startsWith('(') ? esc(k) : esc(clsLabel(k))}</b> ${v}명`).join(', ') : '';
     };
     $('#rt', box).oninput = preview; $('#rcNew', box).oninput = preview;
     $('#rf', box).onchange = async (e) => {
@@ -859,17 +862,17 @@
     const fmtNum = (n) => n.replace(/(\d{4})(?=\d)/g, '$1-');
     const box = openModal(`<h3>💳 만든 멤버십 카드 번호 (${made.length}명)</h3>
       <p style="color:var(--bad);font-weight:800">이 번호는 지금 한 번만 보여요. 인쇄하거나 파일로 받아 두세요.</p>
-      <div class="tw" style="max-height:50vh;overflow:auto"><table class="t" id="cardTable"><tr><th>반</th><th>이름</th><th>카드 번호</th></tr>${made.map((m) => `<tr><td>${esc(m.cls)}</td><td><b>${esc(m.name)}</b></td><td style="font-family:monospace;font-size:17px">${fmtNum(m.num)}</td></tr>`).join('')}</table></div>
+      <div class="tw" style="max-height:50vh;overflow:auto"><table class="t" id="cardTable"><tr><th>반</th><th>이름</th><th>카드 번호</th></tr>${made.map((m) => `<tr><td>${esc(clsLabel(m.cls))}</td><td><b>${esc(m.name)}</b></td><td style="font-family:monospace;font-size:17px">${fmtNum(m.num)}</td></tr>`).join('')}</table></div>
       <div class="mfoot"><button class="btn ghost" data-k="csv">📥 엑셀(CSV)로 받기</button><button class="btn ghost" data-k="print">🖨️ 카드 인쇄</button><button class="btn gold" data-k="close">확인했어요</button></div>`, true);
     box.onclick = (e) => {
       const k = e.target.closest('[data-k]'); if (!k) return;
       if (k.dataset.k === 'csv') {
-        const csv = '\ufeff반,이름,카드번호\n' + made.map((m) => `${m.cls},${m.name},${fmtNum(m.num)}`).join('\n');
+        const csv = '\ufeff반,이름,카드번호\n' + made.map((m) => `${clsLabel(m.cls)},${m.name},${fmtNum(m.num)}`).join('\n');
         const aEl = document.createElement('a'); aEl.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); aEl.download = `EROOM_멤버십카드_${todayKST()}.csv`; aEl.click();
       }
       if (k.dataset.k === 'print') {
         const w = window.open('', '_blank');
-        w.document.write(`<html><head><meta charset="utf-8"><title>EROOM 멤버십 카드</title><style>body{font-family:sans-serif;margin:10mm}.g{display:grid;grid-template-columns:repeat(2,86mm);gap:6mm}.c{width:86mm;height:54mm;border-radius:4mm;background:linear-gradient(135deg,#e3262f,#9f141b);color:#fff;padding:6mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;-webkit-print-color-adjust:exact;print-color-adjust:exact}.t{font-weight:900;font-size:5mm}.n{font-family:monospace;font-size:5.6mm;font-weight:700;letter-spacing:.5mm}.p{font-size:4.2mm;font-weight:700}</style></head><body><div class="g">${made.map((m) => `<div class="c"><div class="t">EROOM CINEMA 멤버십</div><div class="n">${fmtNum(m.num)}</div><div class="p">${esc(m.cls ? m.cls + '반 ' : '')}${esc(m.name)}</div></div>`).join('')}</div><script>onload=()=>print()<\/script></body></html>`);
+        w.document.write(`<html><head><meta charset="utf-8"><title>EROOM 멤버십 카드</title><style>body{font-family:sans-serif;margin:10mm}.g{display:grid;grid-template-columns:repeat(2,86mm);gap:6mm}.c{width:86mm;height:54mm;border-radius:4mm;background:linear-gradient(135deg,#e3262f,#9f141b);color:#fff;padding:6mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;-webkit-print-color-adjust:exact;print-color-adjust:exact}.t{font-weight:900;font-size:5mm}.n{font-family:monospace;font-size:5.6mm;font-weight:700;letter-spacing:.5mm}.p{font-size:4.2mm;font-weight:700}</style></head><body><div class="g">${made.map((m) => `<div class="c"><div class="t">EROOM CINEMA 멤버십</div><div class="n">${fmtNum(m.num)}</div><div class="p">${esc(m.cls ? clsLabel(m.cls) + ' ' : '')}${esc(m.name)}</div></div>`).join('')}</div><script>onload=()=>print()<\/script></body></html>`);
         w.document.close();
       }
       if (k.dataset.k === 'close') { closeModal(); show(); }
@@ -879,7 +882,7 @@
   function studentForm(s = {}) {
     const box = openModal(`<h3>${s.id ? '학생 정보 수정' : '학생 등록'}</h3><form id="stf">
       <div class="field"><label>이름</label><input type="text" name="name" value="${esc(s.name || '')}" required maxlength="20"></div>
-      <div class="field"><label>반</label><select name="class_id"><option value="">반 없음</option>${D.classes.map((c) => `<option value="${c.id}" ${s.class_id === c.id ? 'selected' : ''}>${esc(c.name)}반</option>`).join('')}</select></div>
+      <div class="field"><label>반</label><select name="class_id"><option value="">반 없음</option>${D.classes.map((c) => `<option value="${c.id}" ${s.class_id === c.id ? 'selected' : ''}>${esc(clsLabel(c.name))}</option>`).join('')}</select></div>
       <div class="field"><label>프로필 그림</label><input type="hidden" name="avatar" value="${esc(s.avatar || '🙂')}">${avatarOpts(s.avatar || '🙂')}</div>
       <div class="field"><label>메모 (교사만 봐요)</label><input type="text" name="note" value="${esc(s.note || '')}" placeholder="예: 통로 쪽 좌석 선호"></div>
       <label class="check"><input type="checkbox" name="active" ${s.active !== false ? 'checked' : ''}> 사용 (이 학생 카드로 결제 가능)</label>
@@ -902,7 +905,7 @@
     el.innerHTML = head('💳 멤버십 카드 관리', '카드 번호는 암호화해서 저장해요. 등록 뒤에는 뒤 4자리만 보여요.', '<button class="btn gold" data-a="add">＋ 카드 등록</button>') + `
       <div class="card tw">${(cards || []).length ? `<table class="t"><tr><th>학생</th><th>반</th><th>카드 번호</th><th>메모</th><th>등록일</th><th>상태</th><th></th></tr>${cards.map((c) => {
         const s = D.students.find((x) => x.id === c.student_id) || {};
-        return `<tr><td><b>${esc(s.avatar || '')} ${esc(s.name || '-')}</b></td><td>${s.class_id ? esc(className(s.class_id)) + '반' : '-'}</td><td style="font-family:monospace;font-size:16px">****-****-****-${esc(c.last4)}</td><td>${esc(c.label || '')}</td><td>${fmt(c.created_at)}</td>
+        return `<tr><td><b>${esc(s.avatar || '')} ${esc(s.name || '-')}</b></td><td>${s.class_id ? esc(clsLabel(className(s.class_id))) : '-'}</td><td style="font-family:monospace;font-size:16px">****-****-****-${esc(c.last4)}</td><td>${esc(c.label || '')}</td><td>${fmt(c.created_at)}</td>
           <td>${c.active ? '<span class="badge b-ok">사용 중</span>' : '<span class="badge b-off">정지</span>'}</td>
           <td class="row end"><button class="btn ghost sm" data-a="toggle" data-id="${c.id}" data-v="${c.active}">${c.active ? '정지' : '다시 사용'}</button><button class="btn red sm" data-a="del" data-id="${c.id}">삭제</button></td></tr>`;
       }).join('')}</table>` : '<div class="empty-s">등록된 카드가 없어요.</div>'}</div>`;
@@ -915,7 +918,7 @@
   };
   function cardForm(studentId) {
     const box = openModal(`<h3>멤버십 카드 등록</h3>
-      <div class="field"><label>학생</label><select id="cs">${D.students.map((s) => `<option value="${s.id}" ${s.id === studentId ? 'selected' : ''}>${esc(s.avatar)} ${esc(s.name)}${s.class_id ? ' (' + esc(className(s.class_id)) + '반)' : ''}</option>`).join('')}</select></div>
+      <div class="field"><label>학생</label><select id="cs">${D.students.map((s) => `<option value="${s.id}" ${s.id === studentId ? 'selected' : ''}>${esc(s.avatar)} ${esc(s.name)}${s.class_id ? ' (' + esc(clsLabel(className(s.class_id))) + ')' : ''}</option>`).join('')}</select></div>
       <div class="field"><label>카드 번호 (숫자 4~16자리)</label><div class="row"><input type="text" id="cn" inputmode="numeric" maxlength="19" placeholder="예: 1234 5678 9012 3456" style="flex:1;font-size:20px;letter-spacing:1px"><button type="button" class="btn ghost" id="cg">🎲 자동 만들기</button></div>
         <div class="hint">학생이 키패드로 누를 번호예요. 실물 카드에 적어 줄 수 있게 <b>저장 전에 꼭 적어 두세요</b> — 저장한 뒤에는 뒤 4자리만 보여요.</div></div>
       <div class="field"><label>메모 (선택)</label><input type="text" id="cl" placeholder="예: 파란 카드"></div>

@@ -9,7 +9,7 @@
   let S = fresh();
   function fresh() {
     return { screen: 'home', flow: null, movie: null, screenSel: null, date: null, showtime: null, token: null,
-      seatMap: null, holdExp: null, adults: 0, children: 0, moving: null, cat: 'set', cart: [], card: '', booking: null, order: null, receipts: [], upload: null, history: [] };
+      seatMap: null, holdExp: null, adults: 0, children: 0, moving: null, member: null, memberCard: '', cat: 'set', cart: [], card: '', booking: null, order: null, receipts: [], upload: null, history: [] };
   }
 
   /* ---------------- 효과음 ---------------- */
@@ -70,7 +70,7 @@
   }
 
   /* ---------------- 화면 이동 ---------------- */
-  const MOVIE_STEPS = [['movies', '영화'], ['screens', '상영관'], ['times', '시간'], ['people', '인원'], ['seats', '좌석'], ['pay', '결제']];
+  const MOVIE_STEPS = [['movies', '영화'], ['screens', '상영관'], ['times', '시간'], ['people', '인원'], ['member', '회원 확인'], ['seats', '좌석'], ['pay', '결제']];
   const SNACK_STEPS = [['snacks', '메뉴'], ['confirm', '주문 확인'], ['pay', '결제']];
 
   function go(screen, push = true) {
@@ -85,6 +85,7 @@
     if (S.screen === 'home') return;
     const prev = S.history.pop();
     if (S.screen === 'seats') { await releaseAll(); S.moving = null; }
+    if (S.screen === 'member') { S.card = ''; }
     if (['result', 'done'].includes(S.screen) || !prev) return goHome();
     S.screen = prev;
     closeModal();
@@ -180,7 +181,22 @@
       return `${miniMovie(m, `${S.screenSel.name} · ${Number(p.m)}/${Number(p.d)} ${p.time}`)}<h1 class="h1">인원 선택</h1>
       <div class="pp-box">${row('adults', '성인', m.price)}${row('children', '어린이', cp)}
         <div class="pp-total"><span>총 ${total}명 <small>(최대 ${max}명)</small></span><strong>${won(m.price * S.adults + cp * S.children)}원</strong></div></div>
-      <div class="bottom-actions"><button class="big-btn" data-act="toSeats" ${total ? '' : 'disabled'}>좌석 선택</button></div>`;
+      <div class="bottom-actions"><button class="big-btn" data-act="toSeats" ${total ? '' : 'disabled'}>다음</button></div>`;
+    },
+
+    member() {
+      const m = S.movie, p = parts(S.showtime.starts_at);
+      return `<div class="pay-wrap"><div class="summary"><h3>예매 정보</h3>
+          <div class="sum-movie"><div class="poster">${posterHTML(m)}</div><b>${esc(m.title)}</b></div>
+          <div class="sum-row"><span>상영관</span><span>${esc(S.screenSel.name)}</span></div>
+          <div class="sum-row"><span>상영 일시</span><span>${Number(p.m)}월 ${Number(p.d)}일 (${p.w}) ${p.time}</span></div>
+          <div class="sum-row"><span>인원</span><span>${peopleLabel()}</span></div></div>
+        <div class="keypad-box"><div class="kp-title">멤버십 카드 번호 입력</div>
+          <div class="card-visual"><div class="cv1"><span>EROOM 멤버십 카드</span><span>💳</span></div>
+            <div class="card-number" id="cardNum">${cardDisplay()}</div></div>
+          ${keypadHTML()}
+          <button class="big-btn pay-btn" data-act="checkMember" id="payBtn" ${S.card.length >= 4 ? '' : 'disabled'}>확인</button>
+        </div></div>`;
     },
 
     seats() {
@@ -196,7 +212,7 @@
             <span class="lg"><i style="background:#e6e6ea;border:2px dashed #c4c4cc"></i>선택 불가</span>
           </div>
           <div class="sel-box">
-            <div class="lbl">${esc(m.title)} · ${esc(S.screenSel.name)} · ${Number(p.m)}/${Number(p.d)} ${p.time}</div>
+            <div class="lbl">${S.member ? `<b class="who-chip">${esc(classLabel(S.member.class_name))} ${esc(S.member.name)}</b> ` : ''}${esc(m.title)} · ${esc(S.screenSel.name)} · ${Number(p.m)}/${Number(p.d)} ${p.time}</div>
             <div class="sel-line"><span class="lbl" id="selCount">${selCountText()}</span><span class="sel-seats" id="selSeats">${mine.length ? mine.join(', ') : '-'}</span></div>
           </div>
           <div class="timer" id="holdTimer" ${S.holdExp ? '' : 'style="display:none"'}></div>
@@ -261,8 +277,7 @@
         <div class="keypad-box">
           <div class="card-visual"><div class="cv1"><span>EROOM 멤버십 카드</span><span>💳</span></div>
             <div class="card-number" id="cardNum">${cardDisplay()}</div></div>
-          <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="key" data-act="key" data-v="${n}">${n}</button>`).join('')}
-            <button class="key fn" data-act="key" data-v="clear">전체 삭제</button><button class="key" data-act="key" data-v="0">0</button><button class="key fn" data-act="key" data-v="del">⌫</button></div>
+          ${keypadHTML()}
           <button class="big-btn pay-btn" data-act="doPay" id="payBtn" ${S.card.length >= 4 ? '' : 'disabled'}>결제하기</button>
         </div></div>`;
     },
@@ -332,7 +347,7 @@
 
   async function refreshSeats() {
     if (!S.showtime) return;
-    const { data, error } = await sb.rpc('kiosk_seat_map', { p_showtime: S.showtime.id, p_student: null, p_token: S.token });
+    const { data, error } = await sb.rpc('kiosk_seat_map', { p_showtime: S.showtime.id, p_student: S.member ? S.member.student_id : null, p_token: S.token });
     if (error || !data?.ok) return;
     const before = mySeats().length;
     S.seatMap = data;
@@ -340,6 +355,10 @@
     if (S.screen === 'seats') { $('#seatGrid').innerHTML = seatGridHTML(); sizeSeats(); updateSelBox(); }
     if (S.screen === 'pay' && S.flow === 'movie' && before && !mySeats().length && !paying) holdExpired();
   }
+  const keypadHTML = () => `<div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button class="key" data-act="key" data-v="${n}">${n}</button>`).join('')}
+    <button class="key fn" data-act="key" data-v="clear">전체 삭제</button><button class="key" data-act="key" data-v="0">0</button><button class="key fn" data-act="key" data-v="del">⌫</button></div>`;
+  const classLabel = (n) => !n ? '' : /^\d+$/.test(String(n)) ? `이룸${n}반` : `${n}반`;
+  const peopleLabel = () => [S.adults ? `성인 ${S.adults}명` : '', S.children ? `어린이 ${S.children}명` : ''].filter(Boolean).join(', ');
   const maxPeople = () => Number(C.settings.max_seats) || 4;
   const childPrice = (m) => (m.child_price === null || m.child_price === undefined ? m.price : m.child_price);
   const peopleCount = () => S.adults + S.children;
@@ -357,13 +376,13 @@
   const SEAT_MSG = {
     taken: '이미 선택된 좌석입니다.',
     obstructed: '시야가림석은 선택할 수 없습니다.',
-    locked: '선택할 수 없는 좌석입니다.',
+    locked: '선택할 수 없는 좌석입니다. 우리 반 좌석을 선택해 주세요.',
     showtime_closed: '예매가 마감된 시간입니다.',
   };
   let seatBusy = false;
   function redrawSeats() { $('#seatGrid').innerHTML = seatGridHTML(); sizeSeats(); updateSelBox(); }
   async function holdSeat(code) {
-    const { data, error } = await sb.rpc('kiosk_hold_seat', { p_showtime: S.showtime.id, p_student: null, p_seat: code, p_token: S.token });
+    const { data, error } = await sb.rpc('kiosk_hold_seat', { p_showtime: S.showtime.id, p_student: S.member ? S.member.student_id : null, p_seat: code, p_token: S.token });
     if (error) throw error;
     return data;
   }
@@ -611,13 +630,27 @@
       }
       case 'toSeats': {
         if (!peopleCount()) return;
-        beep(); await releaseAll(); S.token = uuid(); S.seatMap = null; S.moving = null;
+        beep(); await releaseAll(); S.member = null; S.card = ''; S.moving = null;
+        go('member');
+        break;
+      }
+      case 'checkMember': {
+        if (S.card.length < 4) return;
+        beep();
+        const { data, error } = await sb.rpc('kiosk_card_check', { p_card: S.card, p_showtime: S.showtime.id });
+        if (error) return toast('네트워크 연결을 확인해 주세요.', true);
+        if (!data.ok) { S.card = ''; render(); return msgModal('❌', '회원 확인 실패', esc(PAY_MSG[data.code] || '카드 번호를 확인해 주세요.'), '<button class="big-btn" data-act="closeModal">확인</button>'); }
+        S.member = { student_id: data.student_id, name: data.name, class_name: data.class_name };
+        S.memberCard = S.card;
+        await releaseAll(); S.token = uuid(); S.seatMap = null; S.moving = null;
         go('seats'); refreshSeats();
+        if (data.class_name) toast(`${classLabel(data.class_name)} ${data.name}님, ${data.class_seats ? '우리 반 좌석을 선택해 주세요.' : '좌석을 선택해 주세요.'}`);
+        else toast(`${data.name}님, 좌석을 선택해 주세요.`);
         break;
       }
       case 'seat': tapSeat(v); break;
       case 'reseat':
-        closeModal(); S.card = ''; S.moving = null;
+        closeModal(); S.card = S.memberCard || ''; S.moving = null;
         if (!S.token) S.token = uuid();
         S.history = S.history.filter((x) => x !== 'seats');
         S.screen = 'seats'; render(); refreshSeats();
@@ -625,7 +658,7 @@
       case 'toPay':
         beep();
         if (S.flow === 'movie' && mySeats().length !== peopleCount()) return toast(`좌석 ${peopleCount()}석을 선택해 주세요.`, true);
-        S.card = ''; go('pay');
+        S.card = S.flow === 'movie' ? (S.memberCard || '') : ''; go('pay');
         break;
       case 'key': pressKey(v); break;
       case 'doPay': doPay(); break;
