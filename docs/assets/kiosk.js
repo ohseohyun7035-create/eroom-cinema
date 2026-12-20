@@ -106,6 +106,7 @@
     if (S.screen === 'seats') sizeSeats();
     clearInterval(holdTimer);
     if (['seats', 'pay'].includes(S.screen) && S.flow === 'movie') { tickHold(); holdTimer = setInterval(tickHold, 1000); }
+    focusScan();
   }
 
   const loadingHTML = '<div class="loading">불러오는 중…</div>';
@@ -178,7 +179,8 @@
           <div class="sum-row"><span>상영관</span><span>${esc(S.screenSel.name)}</span></div>
           <div class="sum-row"><span>상영 일시</span><span>${Number(p.m)}월 ${Number(p.d)}일 (${p.w}) ${p.time}</span></div>
           <div class="sum-row"><span>인원</span><span>${peopleLabel()}</span></div></div>
-        <div class="keypad-box"><div class="kp-title">멤버십 카드 번호 입력</div>
+        <div class="keypad-box"><div class="kp-title">바코드를 스캔하거나 멤버십 바코드 스캔 또는 번호 입력</div>
+          <input id="scanIn" class="scan-in" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="바코드 스캔">
           <div class="card-visual"><div class="cv1"><span>EROOM 멤버십 카드</span><span>💳</span></div>
             <div class="card-number" id="cardNum">${cardDisplay()}</div></div>
           ${keypadHTML()}
@@ -261,7 +263,8 @@
           <div class="sum-total"><span>총 결제 금액</span><strong>${won(cartTotal())}원</strong></div></div>`;
       }
       return `<div class="pay-wrap">${summary}
-        <div class="keypad-box">
+        <div class="keypad-box"><div class="kp-title">바코드를 스캔하거나 멤버십 바코드 스캔 또는 번호 입력</div>
+          <input id="scanIn" class="scan-in" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="바코드 스캔">
           <div class="card-visual"><div class="cv1"><span>EROOM 멤버십 카드</span><span>💳</span></div>
             <div class="card-number" id="cardNum">${cardDisplay()}</div></div>
           ${keypadHTML()}
@@ -479,7 +482,7 @@
 
   /* ---------------- 결제 ---------------- */
   function cardDisplay() {
-    if (!S.card) return '<span class="ph">카드 번호를 입력해 주세요</span>';
+    if (!S.card) return '<span class="ph">바코드 스캔 또는 번호 입력</span>';
     return S.card.replace(/(\d{4})(?=\d)/g, '$1-');
   }
   function pressKey(v) {
@@ -699,9 +702,36 @@
       beep(); doPay();
     }
   }
+  // 바코드 리더기 입력칸: 화면 키보드는 뜨지 않고(inputmode=none) 리더기 입력만 받아요
+  function focusScan() {
+    const el = document.getElementById('scanIn');
+    if (el && document.activeElement !== el && !document.querySelector('.modal-bg, .modal')) el.focus({ preventScroll: true });
+  }
+  function scanChar(ch) {
+    const now = Date.now();
+    if (now - scanLast > 300) scanBuf = '';
+    scanLast = now;
+    if (!/[0-9A-Za-z-]/.test(ch)) return;
+    scanBuf += ch;
+    if (/\d/.test(ch) && S.card.length < 19) { S.card += ch; $('#cardNum').innerHTML = cardDisplay(); $('#payBtn').disabled = false; }
+    if (/[A-Za-z]/.test(ch)) { S.card = ''; $('#cardNum').innerHTML = cardDisplay(); }
+  }
+  function scanEnter() {
+    const b = scanBuf; scanBuf = '';
+    if (b.length >= 2 && Date.now() - scanLast < 300) applyScan(b);   // 리더기로 빠르게 들어온 값
+    else if ($('#payBtn') && !$('#payBtn').disabled) $('#payBtn').click(); // 직접 누른 번호 + Enter
+  }
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'scanIn') return;
+    const v = e.target.value; e.target.value = '';
+    for (const ch of v) { if (ch === '\n' || ch === '\r') scanEnter(); else scanChar(ch); }
+  });
+  document.addEventListener('pointerup', () => { if (['member', 'pay'].includes(S.screen)) setTimeout(focusScan, 0); });
   document.addEventListener('keydown', (e) => {
     if (!['member', 'pay'].includes(S.screen)) return;
-    if (e.target.closest && e.target.closest('input, textarea')) return;
+    const inScan = e.target.id === 'scanIn';
+    if (!inScan && e.target.closest && e.target.closest('input, textarea')) return;
+    if (inScan && e.key.length === 1) return;   // 글자는 input 이벤트에서 처리해요
     const now = Date.now();
     if (now - scanLast > 300) scanBuf = '';
     scanLast = now;

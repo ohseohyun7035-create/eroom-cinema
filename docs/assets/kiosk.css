@@ -288,3 +288,6 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
   .steps li{padding:6px 10px;font-size:14px}
   .nav-btn{font-size:17px;padding:12px 16px}
 }
+.scan-in{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;caret-color:transparent;pointer-events:none}
+.keypad-box{position:relative}
+.keypad-box .kp-title{font-size:20px;font-weight:800;text-align:center;margin-bottom:12px;color:#1b1b1f}
