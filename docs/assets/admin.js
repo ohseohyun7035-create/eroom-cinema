@@ -1004,15 +1004,16 @@
 
   /* 카드 디자인(시안) 편집기 */
   async function cardDesigner(pane) {
+    try { D.settings = await E.loadSettings(); } catch (e) { /* 그대로 */ }
     const tpl = getTpl();
-    const SC = 5; // 화면 배율: 1mm = 5px
+    let SC = 4; // 화면 배율(1mm = SC px), 화면 폭에 맞춰 다시 정해요
     let sel = 'number';
     const sample = { code: '1234567890123456', cls: '이룸1반', name: '홍길동', ename: 'Hong Gildong' };
     pane.innerHTML = `<style>${CARD_CSS} .cf.edit .cf-field{cursor:move;outline:1px dashed rgba(0,0,0,.25)} .cf.edit .cf-field.sel{outline:2px solid #1b1b1f;outline-offset:1px}</style>
-      <div class="grid g2" style="grid-template-columns:auto 1fr">
-        <div class="card"><h2>미리보기 <span class="small muted">(글자·바코드를 끌어서 옮겨요)</span></h2>
-          <div id="cfBox" style="touch-action:none;display:inline-block;box-shadow:0 6px 20px rgba(0,0,0,.2);border-radius:16px"></div>
-          <p class="small muted">${tpl.height > CARD_H + 1 ? `앞면+뒷면 접는 카드 · 실제 크기 85.6 × ${(tpl.height).toFixed(2)}mm (접으면 신용카드 크기)` : '실제 크기 85.6 × 53.98mm (신용카드와 같아요)'}</p>
+      <div class="grid g2 cd-grid">
+        <div class="card" id="cfCard" style="min-width:0"><h2>미리보기 <span class="small muted">(글자·바코드를 끌어서 옮겨요)</span></h2>
+          <div style="text-align:center"><div id="cfBox" style="touch-action:none;display:inline-block;box-shadow:0 4px 14px rgba(0,0,0,.18);line-height:0"></div></div>
+          <p class="small muted" id="cfSize"></p>
           <label class="check small"><input type="checkbox" id="twoFace" ${tpl.height > CARD_H + 1 ? 'checked' : ''}> 앞·뒷면 접는 카드 (시안 사진에 앞면과 뒷면이 위아래로 있을 때)</label></div>
         <div class="card"><h2>시안(배경) 사진</h2>
           <div class="img-pick"><div class="img-prev" id="pv" style="width:150px;height:95px">${tpl.bg_url ? `<img src="${esc(tpl.bg_url)}">` : '💳'}</div>
@@ -1023,7 +1024,15 @@
           <div id="fProps" style="margin-top:12px"></div>
           <div class="row" style="margin-top:16px"><button class="btn gold" id="tplSave">디자인 저장</button><button class="btn ghost" id="tplReset">처음 디자인으로</button></div></div></div>`;
     const img = setupImagePaste(pane);
+    const fitScale = () => {
+      const card = $('#cfCard', pane); if (!card) return;
+      const avail = card.clientWidth - 44;
+      const maxH = Math.max(320, window.innerHeight - 260);
+      SC = Math.max(2, Math.min(5, avail / CARD_W, maxH / (tpl.height || CARD_H)));
+    };
     const draw = () => {
+      fitScale();
+      $('#cfSize', pane).textContent = tpl.height > CARD_H + 1 ? `앞면+뒷면 접는 카드 · 실제 크기 85.6 × ${tpl.height.toFixed(2)}mm (접으면 신용카드 크기)` : '실제 크기 85.6 × 53.98mm (신용카드와 같아요)';
       $('#cfBox', pane).innerHTML = cardFaceHTML(tpl, sample, SC, true);
       $$('.cf-field', pane).forEach((x) => x.classList.toggle('sel', x.dataset.f === sel));
       const f = tpl.fields[sel];
@@ -1037,6 +1046,7 @@
         ${sel === 'title' ? `<label class="small" style="flex-basis:100%">글자 <input type="text" data-p="text" value="${esc(f.text || '')}"></label>` : ''}</div>`;
     };
     draw();
+    window.onresize = () => { if (document.body.contains(pane) && $('#cfBox', pane)) draw(); };
     new MutationObserver(() => { const im = $('#pv img', pane); if (im) { tpl.bg_url = im.src; draw(); } }).observe($('#pv', pane), { childList: true });
     $('#bgc', pane).oninput = (e) => { tpl.bg_color = e.target.value; draw(); };
     $('#twoFace', pane).onchange = (e) => { tpl.height = e.target.checked ? CARD_H * 2 : CARD_H; draw(); };
