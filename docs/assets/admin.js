@@ -1302,23 +1302,47 @@
 
   /* ---------- 9. 영수증 발급 내역 ---------- */
   const KIND = { ticket: '영화 티켓', movie_receipt: '영화 결제 영수증', snack_receipt: '스낵 결제 영수증' };
-  function receiptTable(list, actions = true) {
+  function receiptTable(list, actions = true, pick = null) {
     if (!list.length) return '<div class="empty-s">발급 기록이 없어요.</div>';
-    return `<div class="tw"><table class="t"><tr><th>발급 일시</th><th>학생</th><th>종류</th><th>파일 이름</th><th>드라이브 저장</th>${actions ? '<th></th>' : ''}</tr>${list.map((r) => `<tr>
+    const ck = pick ? `<th style="width:34px"><input type="checkbox" id="rAll" ${list.every((r) => pick.has(r.id)) ? 'checked' : ''}></th>` : '';
+    return `<div class="tw"><table class="t"><tr>${ck}<th>발급 일시</th><th>학생</th><th>종류</th><th>파일 이름</th><th>드라이브 저장</th>${actions ? '<th></th>' : ''}</tr>${list.map((r) => `<tr>
+      ${pick ? `<td><input type="checkbox" data-pick="${r.id}" ${pick.has(r.id) ? 'checked' : ''}></td>` : ''}
       <td>${fmtFull(r.created_at)}</td><td><b>${esc(r.student_name)}</b></td><td>${KIND[r.kind]}</td><td class="small">${esc(r.file_name)}</td>
       <td>${r.status === 'uploaded' ? `<span class="badge b-ok">저장 완료</span> ${r.drive_url ? `<a href="${esc(r.drive_url)}" target="_blank" class="small">열기</a>` : ''}` : r.status === 'failed' ? `<span class="badge b-bad">실패</span><div class="small muted">${esc(r.error || '')}</div>` : '<span class="badge b-wait">저장 중</span>'}</td>
       ${actions ? `<td>${r.status !== 'uploaded' ? `<button class="btn ghost sm" data-retry="${r.id}">🔄 다시 올리기</button>` : ''}</td>` : ''}</tr>`).join('')}</table></div>`;
   }
+  const RP = { range: '1', student: '', kinds: { ticket: true, movie_receipt: true, snack_receipt: true }, pick: null, key: '' };
   PAGES.receipts = async (el) => {
-    const { data } = await sb.from('receipts').select('*').order('created_at', { ascending: false }).limit(300);
-    const list = data || [];
-    const fail = list.filter((r) => r.status === 'failed').length;
-    el.innerHTML = head('📄 영수증 발급 내역', '학생이 ‘발급하기’를 고른 티켓·영수증 PDF가 구글 드라이브에 올라갔는지 확인해요.', fail ? `<button class="btn gold" data-a="retryAll">실패한 ${fail}건 모두 다시 올리기</button>` : '') +
-      `<div class="card">${receiptTable(list)}</div>`;
+    const since = RP.range === 'all' ? '2000-01-01T00:00:00Z' : kstToISO(addDays(todayKST(), -(Number(RP.range) - 1)), '00:00');
+    let q = sb.from('receipts').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
+    const { data } = await q;
+    const all = data || [];
+    const list = all.filter((r) => RP.kinds[r.kind] && (!RP.student || r.student_name === RP.student));
+    const key = [RP.range, RP.student, Object.values(RP.kinds).join()].join('|');
+    if (!RP.pick || RP.key !== key) { RP.pick = new Set(list.map((r) => r.id)); RP.key = key; }
+    const n = list.filter((r) => RP.pick.has(r.id)).length;
+    const fail = all.filter((r) => r.status === 'failed').length;
+    const names = [...new Set(all.map((r) => r.student_name))].sort();
+    el.innerHTML = head('📄 영수증 발급 내역', '학생이 ‘발급하기’를 고른 티켓·영수증이에요. 골라서 A4 용지에 실제 영수증 크기(폭 80mm)로 모아 인쇄할 수 있어요.',
+      `${fail ? `<button class="btn ghost" data-a="retryAll">실패한 ${fail}건 다시 올리기</button>` : ''}<button class="btn gold" data-a="print" ${n ? '' : 'disabled'}>🖨️ 선택한 ${n}장 A4로 인쇄</button>`) +
+      `<div class="card"><div class="row" style="margin-bottom:12px;flex-wrap:wrap;gap:10px">
+        <select id="rr" style="width:auto">${[['1', '오늘'], ['7', '최근 7일'], ['30', '최근 30일'], ['all', '전체']].map(([k, v]) => `<option value="${k}" ${RP.range === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <select id="rs" style="width:auto"><option value="">모든 학생</option>${names.map((v) => `<option ${RP.student === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+        ${Object.entries(KIND).map(([k, v]) => `<label class="check small"><input type="checkbox" data-kind="${k}" ${RP.kinds[k] ? 'checked' : ''}> ${v}</label>`).join('')}
+        <span class="muted small" style="margin-left:auto">${list.length}장 중 ${n}장 선택</span></div>
+      ${receiptTable(list, true, RP.pick)}</div>`;
+    $('#rr').onchange = (e) => { RP.range = e.target.value; show(); };
+    $('#rs').onchange = (e) => { RP.student = e.target.value; show(); };
+    el.onchange = (e) => {
+      const k = e.target.closest('[data-kind]'); if (k) { RP.kinds[k.dataset.kind] = k.checked; return show(); }
+      const p = e.target.closest('[data-pick]'); if (p) { p.checked ? RP.pick.add(p.dataset.pick) : RP.pick.delete(p.dataset.pick); return show(); }
+      if (e.target.id === 'rAll') { list.forEach((r) => (e.target.checked ? RP.pick.add(r.id) : RP.pick.delete(r.id))); show(); }
+    };
     el.onclick = async (e) => {
+      if (e.target.closest('[data-a="print"]')) return printReceipts(list.filter((r) => RP.pick.has(r.id)));
       const r = e.target.closest('[data-retry]');
-      const all = e.target.closest('[data-a="retryAll"]');
-      const ids = r ? [r.dataset.retry] : all ? list.filter((x) => x.status === 'failed').map((x) => x.id) : [];
+      const allBtn = e.target.closest('[data-a="retryAll"]');
+      const ids = r ? [r.dataset.retry] : allBtn ? all.filter((x) => x.status === 'failed').map((x) => x.id) : [];
       if (!ids.length) return;
       toast('다시 올리는 중…');
       for (const id of ids) await sb.rpc('teacher_retry_receipt', { p_id: id });
@@ -1328,6 +1352,65 @@
       show();
     };
   };
+
+  // 실제 감열지 영수증 크기(폭 80mm)로 A4에 빈틈없이 모아 인쇄
+  async function printReceipts(items) {
+    if (!items.length) return;
+    const w = window.open('', '_blank');
+    if (!w) return toast('팝업이 막혀 있어요. 팝업을 허용해 주세요.', true);
+    w.document.write('<p style="font-family:sans-serif;padding:20px">영수증을 준비하고 있어요…</p>'); w.document.close();
+    const bIds = [...new Set(items.map((r) => r.booking_id).filter(Boolean))];
+    const oIds = [...new Set(items.map((r) => r.order_id).filter(Boolean))];
+    const [bk, od] = await Promise.all([
+      bIds.length ? sb.from('bookings').select('*').in('id', bIds) : { data: [] },
+      oIds.length ? sb.from('snack_orders').select('*').in('id', oIds) : { data: [] },
+    ]);
+    const B = Object.fromEntries((bk.data || []).map((x) => [x.id, x]));
+    const O = Object.fromEntries((od.data || []).map((x) => [x.id, x]));
+    const order = { ticket: 0, movie_receipt: 1, snack_receipt: 2 };
+    const sorted = [...items].sort((a, b) => a.created_at.localeCompare(b.created_at) || order[a.kind] - order[b.kind]);
+    const papers = sorted.map((r) => {
+      if (r.kind === 'ticket' && B[r.booking_id]) return E.ticketHTML(B[r.booking_id], D.settings);
+      if (r.kind === 'movie_receipt' && B[r.booking_id]) return E.receiptHTML(E.bookingReceipt(B[r.booking_id]), D.settings);
+      if (r.kind === 'snack_receipt' && O[r.order_id]) return E.receiptHTML(E.snackReceipt(O[r.order_id]), D.settings);
+      return '';
+    }).filter(Boolean);
+    const paperCss = await fetch(new URL('../assets/paper.css?v=13', location.href)).then((r) => r.text()).catch(() => '');
+    w.document.open();
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>EROOM CINEMA 영수증 인쇄</title>
+      <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+      <style>${paperCss}</style>
+      <style>@page{size:A4 portrait;margin:0} html,body{margin:0;padding:0} body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      #src{position:absolute;left:-9999px;top:0}
+      .page{width:210mm;height:297mm;position:relative;page-break-after:always;overflow:hidden}
+      .page:last-child{page-break-after:auto}
+      .slot{position:absolute;width:80mm}
+      .paper{width:340px;max-width:none;box-sizing:border-box;zoom:${(80 / 25.4 * 96 / 340).toFixed(4)};box-shadow:none;border-radius:0;outline:0.5px dashed #aaa;margin:0}
+      .paper::before,.paper::after{display:none}
+      @media screen{body{background:#888}.page{background:#fff;margin:10px auto;box-shadow:0 2px 10px rgba(0,0,0,.4)}}</style></head><body>
+      <div id="src">${papers.map((h) => `<div class="slot">${h}</div>`).join('')}</div>
+      </body></html>`);
+    w.document.close();
+    // 글꼴이 준비되면 실제 높이를 재서 2열로 빈틈없이 배치
+    const d = w.document;
+    await Promise.race([d.fonts.ready, new Promise((r) => setTimeout(r, 3000))]);
+    await new Promise((r) => setTimeout(r, 200));
+    const MM = 96 / 25.4, PH = 297, M = 6, GAP = 3, COLW = 80, COLS = 2;
+    const x0 = (210 - COLS * COLW - (COLS - 1) * GAP) / 2;
+    const slots = [...d.querySelectorAll('#src .slot')];
+    const hs = slots.map((sl) => sl.getBoundingClientRect().height / MM);
+    let cur = null;
+    const newPage = () => { cur = { el: d.createElement('div'), y: Array(COLS).fill(M) }; cur.el.className = 'page'; d.body.appendChild(cur.el); };
+    newPage();
+    slots.forEach((sl, k) => {
+      let c = cur.y.indexOf(Math.min(...cur.y));
+      if (cur.y[c] + hs[k] > PH - M) { newPage(); c = 0; }
+      sl.style.left = `${x0 + c * (COLW + GAP)}mm`; sl.style.top = `${cur.y[c]}mm`;
+      cur.el.appendChild(sl); cur.y[c] += hs[k] + GAP;
+    });
+    d.getElementById('src').remove();
+    setTimeout(() => w.print(), 300);
+  }
 
   /* ---------- 10. 구글 드라이브 설정 ---------- */
   function appsScript(secret) {
