@@ -877,7 +877,7 @@
   /* ---------- 6. 멤버십 카드 ---------- */
   const CARD_W = 85.6, CARD_H = 53.98;   // 실제 신용카드 크기(mm)
   const DEFAULT_TPL = {
-    bg_url: null, bg_color: '#e3262f',
+    bg_url: null, bg_color: '#e3262f', height: CARD_H,
     fields: {
       title: { x: 6, y: 5, size: 4.2, color: '#ffffff', bold: true, show: true, text: 'EROOM CINEMA 멤버십' },
       number: { x: 6, y: 14, size: 8, color: '#ffffff', bold: true, show: true },
@@ -890,7 +890,7 @@
   const getTpl = () => {
     const t = D.settings.card_template && D.settings.card_template.fields ? D.settings.card_template : {};
     const out = JSON.parse(JSON.stringify(DEFAULT_TPL));
-    Object.assign(out, { bg_url: t.bg_url ?? null, bg_color: t.bg_color || out.bg_color });
+    Object.assign(out, { bg_url: t.bg_url ?? null, bg_color: t.bg_color || out.bg_color, height: t.height || CARD_H });
     Object.keys(out.fields).forEach((k) => Object.assign(out.fields[k], (t.fields || {})[k] || {}));
     return out;
   };
@@ -899,10 +899,10 @@
   function cardFaceHTML(tpl, st, scale = 1, editable = false) {
     const u = (mm) => `${(mm * scale).toFixed(3)}${scale === 1 ? 'mm' : 'px'}`;
     const f = tpl.fields;
-    const txt = (k, value) => !f[k].show ? '' : `<div class="cf-field" data-f="${k}" style="left:${u(f[k].x)};top:${u(f[k].y)};font-size:${u(f[k].size)};color:${esc(f[k].color)};font-weight:${f[k].bold ? 900 : 600}">${esc(value)}</div>`;
+    const txt = (k, value) => !f[k].show ? '' : `<div class="cf-field" data-f="${k}" style="left:${u(f[k].x)};top:${u(f[k].y)};font-size:${u(f[k].size)};color:${esc(f[k].color)};font-weight:${f[k].bold ? 900 : 600};${f[k].w ? `width:${u(f[k].w)};text-align:center;` : ''}">${esc(value)}</div>`;
     const bc = !f.barcode.show ? '' : `<div class="cf-field cf-bc" data-f="barcode" style="left:${u(f.barcode.x)};top:${u(f.barcode.y)};width:${u(f.barcode.w)};height:${u(f.barcode.h)};${f.barcode.box ? `background:#fff;padding:${u(1)};border-radius:${u(1.2)};` : ''}">
-      ${E.barcodeSVG(barcodeValue(st.code), 50)}<div class="cf-bctext" style="font-size:${u(2.2)}">${esc(barcodeValue(st.code))}</div></div>`;
-    return `<div class="cf ${editable ? 'edit' : ''}" style="width:${u(CARD_W)};height:${u(CARD_H)};border-radius:${u(3.18)};background:${tpl.bg_url ? `url('${esc(tpl.bg_url)}') center/cover` : esc(tpl.bg_color)}">
+      ${E.barcodeSVG(barcodeValue(st.code), 50)}<div class="cf-bctext" style="font-size:${u(Math.min(2.4, f.barcode.h * 0.2))}">회원번호 ${esc(st.code)}</div></div>`;
+    return `<div class="cf ${editable ? 'edit' : ''} ${tpl.bg_url ? 'has-bg' : ''}" style="width:${u(CARD_W)};height:${u(tpl.height || CARD_H)};border-radius:${tpl.bg_url ? 0 : u(3.18)};background:${tpl.bg_url ? `url('${esc(tpl.bg_url)}') center/100% 100% no-repeat, #fff` : esc(tpl.bg_color)}">
       ${txt('title', f.title.text || '')}${txt('number', st.code)}${txt('class', st.cls)}${txt('name', st.name)}${bc}</div>`;
   }
   const CARD_CSS = `.cf{position:relative;overflow:hidden;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:'Pretendard',sans-serif}
@@ -987,7 +987,8 @@
       <div class="grid g2" style="grid-template-columns:auto 1fr">
         <div class="card"><h2>미리보기 <span class="small muted">(글자·바코드를 끌어서 옮겨요)</span></h2>
           <div id="cfBox" style="touch-action:none;display:inline-block;box-shadow:0 6px 20px rgba(0,0,0,.2);border-radius:16px"></div>
-          <p class="small muted">실제 크기 85.6 × 53.98mm (신용카드와 같아요)</p></div>
+          <p class="small muted">${tpl.height > CARD_H + 1 ? `앞면+뒷면 접는 카드 · 실제 크기 85.6 × ${(tpl.height).toFixed(2)}mm (접으면 신용카드 크기)` : '실제 크기 85.6 × 53.98mm (신용카드와 같아요)'}</p>
+          <label class="check small"><input type="checkbox" id="twoFace" ${tpl.height > CARD_H + 1 ? 'checked' : ''}> 앞·뒷면 접는 카드 (시안 사진에 앞면과 뒷면이 위아래로 있을 때)</label></div>
         <div class="card"><h2>시안(배경) 사진</h2>
           <div class="img-pick"><div class="img-prev" id="pv" style="width:150px;height:95px">${tpl.bg_url ? `<img src="${esc(tpl.bg_url)}">` : '💳'}</div>
             <div style="flex:1;min-width:0">${pasteFieldsHTML('가로 카드(85.6×54mm 비율) 사진이 가장 잘 맞아요.')}
@@ -1013,6 +1014,7 @@
     draw();
     new MutationObserver(() => { const im = $('#pv img', pane); if (im) { tpl.bg_url = im.src; draw(); } }).observe($('#pv', pane), { childList: true });
     $('#bgc', pane).oninput = (e) => { tpl.bg_color = e.target.value; draw(); };
+    $('#twoFace', pane).onchange = (e) => { tpl.height = e.target.checked ? CARD_H * 2 : CARD_H; draw(); };
     if ($('#bgDel', pane)) $('#bgDel', pane).onclick = () => { tpl.bg_url = null; img.file = null; img.url = null; $('#pv', pane).innerHTML = '💳'; draw(); };
     $('#fChips', pane).onchange = (e) => { const k = e.target.dataset.show; if (!k) return; tpl.fields[k].show = e.target.checked; e.target.parentElement.classList.toggle('on', e.target.checked); if (e.target.checked) sel = k; draw(); };
     $('#fProps', pane).oninput = (e) => {
@@ -1063,15 +1065,16 @@
     const draw = () => {
       const list = sorted.filter((s) => s.active && byStu[s.id] && byStu[s.id].code && (picked.has(s.class_id) || (picked.has('none') && !s.class_id)));
       const noCode = sorted.filter((s) => s.active && byStu[s.id] && !byStu[s.id].code && (picked.has(s.class_id))).length;
-      const pages = Math.ceil(list.length / 10);
+      const tplH = getTpl().height || CARD_H, perPage = 2 * Math.max(1, Math.floor((297 - 6 + 2) / (tplH + 2)));
+      const pages = Math.ceil(list.length / perPage);
       pane.innerHTML = `<style>${CARD_CSS}</style><div class="card"><h2>어느 반 카드를 인쇄할까요?</h2>
         <div class="row">${D.classes.map((c) => `<label class="check" style="border:2px solid var(--line);border-radius:12px;padding:8px 12px"><input type="checkbox" data-pc="${c.id}" ${picked.has(c.id) ? 'checked' : ''}> ${esc(clsLabel(c.name))}${c.barcode ? ' <span class="badge b-blue">바코드</span>' : ''}</label>`).join('')}
           ${sorted.some((s) => !s.class_id) ? `<label class="check" style="border:2px solid var(--line);border-radius:12px;padding:8px 12px"><input type="checkbox" data-pc="none" ${picked.has('none') ? 'checked' : ''}> 반 없음</label>` : ''}</div>
-        <p style="font-size:17px"><b>${list.length}명</b> · A4 <b>${pages}장</b> (한 장에 최대 10장, 2줄 × 5칸)</p>
+        <p style="font-size:17px"><b>${list.length}명</b> · A4 <b>${pages}장</b> (한 장에 최대 ${perPage}명, 2칸 × ${perPage / 2}줄${tplH > CARD_H + 1 ? ' · 앞·뒷면 접는 카드' : ''})</p>
         ${noCode ? `<p class="small" style="color:var(--bad)">예전 방식(긴 번호) 카드 ${noCode}명은 번호를 알 수 없어 빠졌어요. ‘카드 번호’ 탭에서 번호를 다시 주세요.</p>` : ''}
         <button class="btn gold" id="doPrint" ${list.length ? '' : 'disabled'}>🖨️ 인쇄하기</button>
-        <p class="small muted">인쇄 창에서 <b>배율 100%(실제 크기)</b>, 용지 A4, 여백 ‘없음’, ‘배경 그래픽’ 켜기로 인쇄하면 실제 신용카드(85.6 × 53.98mm)와 같은 크기로 나와요.</p></div>
-        <div class="card"><h2>미리보기</h2><div style="display:flex;flex-wrap:wrap;gap:12px">${list.slice(0, 10).map((s) => cardFaceHTML(getTpl(), { code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name }, 3.2)).join('') || '<span class="muted">인쇄할 학생이 없어요.</span>'}</div></div>`;
+        <p class="small muted">인쇄 창에서 <b>배율 100%(실제 크기)</b>, 용지 A4, 여백 ‘없음’, ‘배경 그래픽’ 켜기로 인쇄하면 실제 신용카드(85.6 × 53.98mm)와 같은 크기로 나와요.${tplH > CARD_H + 1 ? ' 바깥 테두리를 따라 오린 뒤 가운데 선에서 반으로 접어 붙여요.' : ''}</p></div>
+        <div class="card"><h2>미리보기</h2><div style="display:flex;flex-wrap:wrap;gap:12px">${list.slice(0, perPage).map((s) => cardFaceHTML(getTpl(), { code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name }, 3.2)).join('') || '<span class="muted">인쇄할 학생이 없어요.</span>'}</div></div>`;
       pane.onchange = (e) => { const c = e.target.closest('[data-pc]'); if (!c) return; if (c.checked) picked.add(c.dataset.pc); else picked.delete(c.dataset.pc); draw(); };
       $('#doPrint', pane).onclick = () => printCards(list.map((s) => ({ code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name })));
     };
@@ -1079,10 +1082,11 @@
   }
   function printCards(items) {
     const tpl = getTpl();
-    const gap = 2, cols = 2, rows = 5;
-    const mx = (210 - cols * CARD_W - (cols - 1) * gap) / 2, my = (297 - rows * CARD_H - (rows - 1) * gap) / 2;
+    const H = tpl.height || CARD_H;
+    const gap = 2, cols = 2, rows = Math.max(1, Math.floor((297 - 6 + gap) / (H + gap))), per = cols * rows;
+    const mx = (210 - cols * CARD_W - (cols - 1) * gap) / 2, my = (297 - rows * H - (rows - 1) * gap) / 2;
     const pages = [];
-    for (let i = 0; i < items.length; i += 10) pages.push(items.slice(i, i + 10));
+    for (let i = 0; i < items.length; i += per) pages.push(items.slice(i, i + per));
     const w = window.open('', '_blank');
     if (!w) return toast('팝업이 막혀 있어요. 팝업을 허용해 주세요.', true);
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>EROOM 멤버십 카드 인쇄</title>
@@ -1091,11 +1095,11 @@
       .page{width:210mm;height:297mm;position:relative;page-break-after:always;overflow:hidden}
       .page:last-child{page-break-after:auto}
       .slot{position:absolute}
-      .slot .cf{outline:0.1mm dashed #bbb;outline-offset:0.6mm}
+      .slot .cf:not(.has-bg){outline:0.1mm dashed #bbb;outline-offset:0.6mm}
       ${CARD_CSS}
       @media screen{body{background:#888}.page{background:#fff;margin:10px auto;box-shadow:0 2px 10px rgba(0,0,0,.4)}}</style></head><body>
       ${pages.map((pg) => `<div class="page">${pg.map((it, i) => { const c = i % cols, r = Math.floor(i / cols);
-        return `<div class="slot" style="left:${(mx + c * (CARD_W + gap)).toFixed(2)}mm;top:${(my + r * (CARD_H + gap)).toFixed(2)}mm">${cardFaceHTML(tpl, it, 1)}</div>`; }).join('')}</div>`).join('')}
+        return `<div class="slot" style="left:${(mx + c * (CARD_W + gap)).toFixed(2)}mm;top:${(my + r * (H + gap)).toFixed(2)}mm">${cardFaceHTML(tpl, it, 1)}</div>`; }).join('')}</div>`).join('')}
       <script>
         const imgs = ${JSON.stringify(tpl.bg_url ? [tpl.bg_url] : [])};
         Promise.all(imgs.map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u; })))
