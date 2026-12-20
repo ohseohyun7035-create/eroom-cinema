@@ -931,6 +931,7 @@
 
   let cardTab = 'list';
   PAGES.cards = async (el) => {
+    try { D.settings = await E.loadSettings(); } catch (e) { /* 그대로 */ }
     const { data: cards } = await sb.from('cards').select('id,student_id,last4,code,label,active,created_at');
     const byStu = {}; (cards || []).forEach((c) => { if (c.active) byStu[c.student_id] = c; });
     const noCard = D.students.filter((s) => s.active && !byStu[s.id]).length;
@@ -1094,11 +1095,14 @@
   }
 
   /* 카드 인쇄 (A4, 실제 카드 크기, 한 장에 10명) */
+  const cardItem = (s, byStu) => ({ code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name, ename: s.english_name || E.romanizeName(s.name) });
   function cardPrintPane(pane, sorted, byStu) {
     const picked = new Set(D.classes.filter((c) => c.barcode).map((c) => c.id));
     if (!picked.size) D.classes.forEach((c) => picked.add(c.id));
+    const skip = new Set();   // 인쇄하지 않을 학생
     const draw = () => {
-      const list = sorted.filter((s) => s.active && byStu[s.id] && byStu[s.id].code && (picked.has(s.class_id) || (picked.has('none') && !s.class_id)));
+      const inCls = sorted.filter((s) => s.active && byStu[s.id] && byStu[s.id].code && (picked.has(s.class_id) || (picked.has('none') && !s.class_id)));
+      const list = inCls.filter((s) => !skip.has(s.id));
       const noCode = sorted.filter((s) => s.active && byStu[s.id] && !byStu[s.id].code && (picked.has(s.class_id))).length;
       const tplH = getTpl().height || CARD_H, perPage = 2 * Math.max(1, Math.floor((297 - 6 + 2) / (tplH + 2)));
       const pages = Math.ceil(list.length / perPage);
@@ -1107,23 +1111,36 @@
           ${sorted.some((s) => !s.class_id) ? `<label class="check" style="border:2px solid var(--line);border-radius:12px;padding:8px 12px"><input type="checkbox" data-pc="none" ${picked.has('none') ? 'checked' : ''}> 반 없음</label>` : ''}</div>
         <p style="font-size:17px"><b>${list.length}명</b> · A4 <b>${pages}장</b> (한 장에 최대 ${perPage}명, 2칸 × ${perPage / 2}줄${tplH > CARD_H + 1 ? ' · 앞·뒷면 접는 카드' : ''})</p>
         ${noCode ? `<p class="small" style="color:var(--bad)">예전 방식(긴 번호) 카드 ${noCode}명은 번호를 알 수 없어 빠졌어요. ‘카드 번호’ 탭에서 번호를 다시 주세요.</p>` : ''}
-        <button class="btn gold" id="doPrint" ${list.length ? '' : 'disabled'}>🖨️ 인쇄하기</button>
+        <div class="row" style="margin:8px 0 12px;gap:8px">${inCls.map((s) => `<label class="chip ${skip.has(s.id) ? '' : 'on'}"><input type="checkbox" data-ps="${s.id}" ${skip.has(s.id) ? '' : 'checked'} style="display:none">${esc(s.name)}</label>`).join('')}</div>
+        <button class="btn gold" id="doPrint" ${list.length ? '' : 'disabled'}>🖨️ ${list.length}명 카드 인쇄하기</button>
         <p class="small muted">인쇄 창에서 <b>배율 100%(실제 크기)</b>, 용지 A4, 여백 ‘없음’, ‘배경 그래픽’ 켜기로 인쇄하면 실제 신용카드(85.6 × 53.98mm)와 같은 크기로 나와요.${tplH > CARD_H + 1 ? ' 바깥 테두리를 따라 오린 뒤 가운데 선에서 반으로 접어 붙여요.' : ''}</p></div>
-        <div class="card"><h2>미리보기</h2><div style="display:flex;flex-wrap:wrap;gap:12px">${list.slice(0, perPage).map((s) => cardFaceHTML(getTpl(), { code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name, ename: s.english_name || E.romanizeName(s.name) }, 3.2)).join('') || '<span class="muted">인쇄할 학생이 없어요.</span>'}</div></div>`;
-      pane.onchange = (e) => { const c = e.target.closest('[data-pc]'); if (!c) return; if (c.checked) picked.add(c.dataset.pc); else picked.delete(c.dataset.pc); draw(); };
-      $('#doPrint', pane).onclick = () => printCards(list.map((s) => ({ code: byStu[s.id].code, cls: s.class_id ? clsLabel(className(s.class_id)) : '', name: s.name, ename: s.english_name || E.romanizeName(s.name) })));
+        <div class="card"><h2>미리보기 <span class="small muted">(학생마다 카드 번호·바코드·영문 이름·서명이 자동으로 들어가요)</span></h2><div style="display:flex;flex-wrap:wrap;gap:14px">${list.map((s) => `<div style="text-align:center"><div style="box-shadow:0 2px 8px rgba(0,0,0,.18);line-height:0">${cardFaceHTML(getTpl(), cardItem(s, byStu), tplH > CARD_H + 1 ? 2.2 : 2.8)}</div><div class="small" style="margin-top:4px"><b>${esc(s.name)}</b> · ${esc(fmtCard(byStu[s.id].code))}</div></div>`).join('') || '<span class="muted">인쇄할 학생이 없어요.</span>'}</div></div>`;
+      pane.onchange = (e) => {
+        const st = e.target.closest('[data-ps]'); if (st) { st.checked ? skip.delete(st.dataset.ps) : skip.add(st.dataset.ps); return draw(); }
+        const c = e.target.closest('[data-pc]'); if (!c) return; if (c.checked) picked.add(c.dataset.pc); else picked.delete(c.dataset.pc); draw();
+      };
+      $('#doPrint', pane).onclick = () => printCards(list.map((s) => cardItem(s, byStu)));
     };
     draw();
   }
-  function printCards(items) {
+  async function printCards(items) {
     const tpl = getTpl();
+    const w = window.open('', '_blank');
+    if (!w) return toast('팝업이 막혀 있어요. 팝업을 허용해 주세요.', true);
+    w.document.write('<p style="font-family:sans-serif;padding:20px">카드를 준비하고 있어요…</p>'); w.document.close();
+    // 시안 사진을 인쇄 창 안에 직접 넣어 두면 인쇄할 때 빠지지 않아요
+    if (tpl.bg_url) {
+      try {
+        const blob = await fetch(tpl.bg_url).then((r) => { if (!r.ok) throw new Error(); return r.blob(); });
+        tpl.bg_url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+      } catch (e) { /* 주소 그대로 */ }
+    }
     const H = tpl.height || CARD_H;
     const gap = 2, cols = 2, rows = Math.max(1, Math.floor((297 - 6 + gap) / (H + gap))), per = cols * rows;
     const mx = (210 - cols * CARD_W - (cols - 1) * gap) / 2, my = (297 - rows * H - (rows - 1) * gap) / 2;
     const pages = [];
     for (let i = 0; i < items.length; i += per) pages.push(items.slice(i, i + per));
-    const w = window.open('', '_blank');
-    if (!w) return toast('팝업이 막혀 있어요. 팝업을 허용해 주세요.', true);
+    w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>EROOM 멤버십 카드 인쇄</title>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
       <link rel="stylesheet" href="${SIGN_FONT}">
@@ -1136,12 +1153,14 @@
       @media screen{body{background:#888}.page{background:#fff;margin:10px auto;box-shadow:0 2px 10px rgba(0,0,0,.4)}}</style></head><body>
       ${pages.map((pg) => `<div class="page">${pg.map((it, i) => { const c = i % cols, r = Math.floor(i / cols);
         return `<div class="slot" style="left:${(mx + c * (CARD_W + gap)).toFixed(2)}mm;top:${(my + r * (H + gap)).toFixed(2)}mm">${cardFaceHTML(tpl, it, 1)}</div>`; }).join('')}</div>`).join('')}
-      <script>
-        const imgs = ${JSON.stringify(tpl.bg_url ? [tpl.bg_url] : [])};
-        Promise.all(imgs.map((u) => new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = u; })))
-          .then(() => document.fonts.load('700 20px "Dancing Script"')).catch(() => {}).then(() => document.fonts.ready).then(() => setTimeout(() => print(), 400));
-      <\/script></body></html>`);
+      </body></html>`);
     w.document.close();
+    // 시안 사진과 글꼴(영문 서명)이 다 준비되면 인쇄
+    const d = w.document;
+    const imgs = [...d.images].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })));
+    if (tpl.bg_url) imgs.push(new Promise((r) => { const im = new w.Image(); im.onload = im.onerror = r; im.src = tpl.bg_url; }));
+    Promise.race([Promise.all(imgs).then(() => d.fonts.load('700 20px "Dancing Script"')).catch(() => {}).then(() => d.fonts.ready), new Promise((r) => setTimeout(r, 4000))])
+      .then(() => setTimeout(() => w.print(), 400));
   }
 
   /* ---------- 7. 스낵 관리 ---------- */
