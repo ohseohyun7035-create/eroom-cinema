@@ -131,6 +131,7 @@ window.EROOM = (() => {
       <div class="p-sub sm">영 수 증</div>
       <div class="p-addr">${esc(set.address || '')}</div>
       <div class="p-dash"></div>
+      ${o.pickup ? `<div class="p-pickup"><span>주문번호</span><strong>${esc(o.pickup)}</strong></div><div class="p-dash"></div>` : ''}
       <div class="p-row"><span>판매일시</span><b>:</b><span>${t.full}</span></div>
       <div class="p-row"><span>거래번호</span><b>:</b><span>${esc(o.no)}</span></div>
       ${o.title ? `<div class="p-row"><span>영화제목</span><b>:</b><span>${esc(o.title)}</span></div>` : ''}
@@ -162,7 +163,7 @@ window.EROOM = (() => {
   };
   const bookingReceipt = (bk) => ({ no: bk.booking_no, at: bk.created_at, title: bk.movie_title,
     items: bookingItems(bk), discount: bk.discount, total: bk.total, last4: bk.card_last4 });
-  const snackReceipt = (od) => ({ no: od.order_no, at: od.created_at, items: od.items, discount: od.discount, total: od.total, last4: od.card_last4 });
+  const snackReceipt = (od) => ({ pickup: od.pickup_no, no: od.order_no, at: od.created_at, items: od.items, discount: od.discount, total: od.total, last4: od.card_last4 });
 
   async function loadSettings() {
     const { data } = await sb.from('settings').select('*');

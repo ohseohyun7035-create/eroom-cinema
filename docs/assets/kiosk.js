@@ -299,6 +299,7 @@
         ${papers ? `<div class="papers">${papers}</div>` : '<div class="papers" style="font-size:150px;padding:30px 50px">🍿</div>'}
         <div class="done-side"><div class="done-title">${title}</div>
           ${isMovie ? `<div style="font-size:22px;line-height:1.6">${esc(S.booking.screen_name)} · 좌석 <b style="color:var(--red)">${esc(S.booking.seats.join(', '))}</b>${S.order ? `<br>스낵 ${esc(S.order.items.map((i) => `${i.name} ${i.qty}개`).join(', '))}` : ''}</div>` : ''}
+          ${S.order && S.order.pickup_no ? `<div class="pickup-big"><span>주문번호</span><strong>${esc(S.order.pickup_no)}</strong></div>` : ''}
           ${status}
           ${isMovie ? '<button class="big-btn ghost" data-act="saveImage">티켓 이미지 저장</button>' : ''}
           ${finished ? '<button class="big-btn" data-act="home">처음으로</button>' : ''}</div></div>`;

@@ -296,3 +296,6 @@ button{-webkit-appearance:none;appearance:none;margin:0}
 .menu-card,.movie,.snack,.choice,.opt{align-items:stretch}
 .menu-card>*,.movie>*,.snack>*:not(.badge){width:100%;box-sizing:border-box}
 .choice>*,.opt>*{width:100%;text-align:center}
+.pickup-big{border:3px solid var(--red);border-radius:18px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;background:#fff5f5}
+.pickup-big span{font-size:24px;font-weight:800}
+.pickup-big strong{font-size:54px;font-weight:900;color:var(--red);line-height:1}

@@ -96,7 +96,7 @@ function ticketHtml(bk: any, set: Record<string, any>) {
   ${barcodeHtml(String(bk.booking_no).replace('-', ''))}`);
 }
 
-function receiptHtml(opts: { no: string; at: string; items: { name: string; price: number; qty: number; amount: number }[]; discount: number; total: number; last4: string; title?: string }, set: Record<string, any>) {
+function receiptHtml(opts: { pickup?: string; no: string; at: string; items: { name: string; price: number; qty: number; amount: number }[]; discount: number; total: number; last4: string; title?: string }, set: Record<string, any>) {
   const t = kst(opts.at);
   const items = opts.items
     .map((it, i) => `<tr><td style="width:22px;">${i + 1}</td><td>${esc(it.name)}</td>
@@ -109,6 +109,8 @@ function receiptHtml(opts: { no: string; at: string; items: { name: string; pric
   <p style="text-align:center;font-size:18px;font-weight:bold;letter-spacing:6px;margin:4px 0 0;">영 수 증</p>
   <p style="text-align:center;font-size:12px;margin:2px 0 0;">${esc(set.address || '')}</p>
   ${dash}
+  ${opts.pickup ? `<p style="text-align:center;font-size:14px;font-weight:bold;letter-spacing:2px;margin:2px 0 0;">주문번호</p>
+  <p style="text-align:center;font-size:44px;font-weight:bold;margin:0 0 2px;line-height:1.1;">${esc(opts.pickup)}</p>${dash}` : ''}
   <table cellspacing="0" cellpadding="1">${row('판매일시', t.full)}${row('거래번호', opts.no)}${opts.title ? row('영화제목', opts.title) : ''}</table>
   ${dash}
   <table cellspacing="0" cellpadding="2" width="100%">
@@ -202,7 +204,7 @@ Deno.serve(async (req) => {
       } else {
         const { data: od } = await db.from('snack_orders').select('*').eq('id', rc.order_id).single();
         at = od.created_at;
-        html = receiptHtml({ no: od.order_no, at: od.created_at, items: od.items, discount: od.discount, total: od.total, last4: od.card_last4 }, settings);
+        html = receiptHtml({ pickup: od.pickup_no, no: od.order_no, at: od.created_at, items: od.items, discount: od.discount, total: od.total, last4: od.card_last4 }, settings);
       }
       const r = await postToDrive(cfg.url, cfg.secret, rc.file_name, html, kst(at).date);
       await db.from('receipts').update({ status: 'uploaded', drive_file_id: r.id, drive_url: r.url, error: null, updated_at: new Date().toISOString() }).eq('id', rc.id);

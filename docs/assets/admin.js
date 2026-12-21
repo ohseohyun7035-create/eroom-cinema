@@ -1312,8 +1312,8 @@
           <td>${b.receipt_choice === 'yes' ? '<span class="badge b-blue">발급</span>' : b.receipt_choice === 'no' ? '<span class="badge b-off">미발급</span>' : '-'}</td>
           <td>${b.status === 'paid' ? '<span class="badge b-ok">결제 완료</span>' : '<span class="badge b-off">취소</span>'}</td>
           <td>${b.status === 'paid' ? `<button class="btn red sm" data-cancel="${b.id}">취소</button>` : ''}</td></tr>`).join('')}</table>`
-        : `<table class="t"><tr><th>거래번호</th><th>결제 일시</th><th>학생</th><th>상품</th><th>금액</th><th>영수증</th></tr>${rows.map((o) => `<tr data-view="${o.id}" style="cursor:pointer">
-          <td>${esc(o.order_no)}</td><td>${fmtFull(o.created_at)}</td><td><b>${esc(o.student_name)}</b></td><td>${o.items.map((i) => `${esc(i.name)}×${i.qty}`).join(', ')}</td><td>${won(o.total)}원</td>
+        : `<table class="t"><tr><th>주문번호</th><th>거래번호</th><th>결제 일시</th><th>학생</th><th>상품</th><th>금액</th><th>영수증</th></tr>${rows.map((o) => `<tr data-view="${o.id}" style="cursor:pointer">
+          <td>${o.pickup_no ? `<b style="color:var(--red);font-size:17px">${esc(o.pickup_no)}</b>` : '-'}</td><td>${esc(o.order_no)}</td><td>${fmtFull(o.created_at)}</td><td><b>${esc(o.student_name)}</b></td><td>${o.items.map((i) => `${esc(i.name)}×${i.qty}`).join(', ')}</td><td>${won(o.total)}원</td>
           <td>${o.receipt_choice === 'yes' ? '<span class="badge b-blue">발급</span>' : o.receipt_choice === 'no' ? '<span class="badge b-off">미발급</span>' : '-'}</td></tr>`).join('')}</table>`)
         : '<div class="empty-s">기록이 없어요.</div>'}</div></div>`;
     $('#hr').onchange = (e) => { H.range = e.target.value; show(); };
