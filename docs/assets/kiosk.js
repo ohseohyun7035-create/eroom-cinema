@@ -116,8 +116,8 @@
     home() {
       return `<div class="home-title"><b>EROOM</b> CINEMA</div>
       <div class="menu-grid">
-        <button class="menu-card" data-act="flow" data-v="movie"><div class="menu-art movie">🎬</div><div class="menu-label">영화 예매</div></button>
-        <button class="menu-card" data-act="flow" data-v="snack"><div class="menu-art snack">🍿</div><div class="menu-label">스낵 구매</div></button>
+        <button class="menu-card" data-act="flow" data-v="movie"><div class="menu-art art-movie">🎬</div><div class="menu-label">영화 예매</div></button>
+        <button class="menu-card" data-act="flow" data-v="snack"><div class="menu-art art-snack">🍿</div><div class="menu-label">스낵 구매</div></button>
       </div>`;
     },
 

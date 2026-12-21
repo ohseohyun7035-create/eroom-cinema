@@ -46,8 +46,8 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
 .menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;width:min(1000px,100%)}
 .menu-card{padding:0;border-radius:26px;overflow:hidden;background:#fff;border:3px solid var(--line);display:flex;flex-direction:column;box-shadow:0 10px 26px rgba(0,0,0,.08);}
 .menu-art{height:clamp(170px,30vh,280px);display:grid;place-items:center;font-size:clamp(90px,15vh,140px);position:relative}
-.menu-art.movie{background:linear-gradient(160deg,#fff1f1,#ffd9da)}
-.menu-art.snack{background:linear-gradient(160deg,#fff7e8,#ffe2b8)}
+.menu-art.art-movie{background:linear-gradient(160deg,#fff1f1,#ffd9da)}
+.menu-art.art-snack{background:linear-gradient(160deg,#fff7e8,#ffe2b8)}
 .menu-label{padding:20px;font-size:clamp(28px,3.6vw,40px);font-weight:900;text-align:center;background:var(--red);color:#fff}
 
 /* movies */
@@ -291,3 +291,8 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
 .scan-in{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;caret-color:transparent;pointer-events:none}
 .keypad-box{position:relative}
 .keypad-box .kp-title{font-size:20px;font-weight:800;text-align:center;margin-bottom:12px;color:#1b1b1f}
+/* 아이패드(사파리)에서 버튼 안 내용이 가득 차지 않는 문제 */
+button{-webkit-appearance:none;appearance:none;margin:0}
+.menu-card,.movie,.snack,.choice,.opt{align-items:stretch}
+.menu-card>*,.movie>*,.snack>*:not(.badge){width:100%;box-sizing:border-box}
+.choice>*,.opt>*{width:100%;text-align:center}
