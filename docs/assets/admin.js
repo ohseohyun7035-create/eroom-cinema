@@ -1298,7 +1298,8 @@
     const clsOf = (o) => stu(o.student_id).class_id || '';
     const clsRank = (cid) => { const i = D.classes.findIndex((c) => c.id === cid); return i < 0 ? 99 : i; };
     const pnum = (o) => Number(String(o.pickup_no || '').replace(/^\D-?/, '')) || 0;
-    const rows = all.filter((o) => OR.cls === 'all' || clsOf(o) === OR.cls)
+    const isPractice = (o) => /^연습/.test(String(o.student_name || '').trim());   // 연습 학생 주문은 빼요
+    const rows = all.filter((o) => !isPractice(o) && (OR.cls === 'all' || clsOf(o) === OR.cls))
       .sort((a, b) => clsRank(clsOf(a)) - clsRank(clsOf(b)) || a.created_at.slice(0, 10).localeCompare(b.created_at.slice(0, 10)) || pnum(a) - pnum(b));
     // 메뉴별 개수: 옵션을 고른 메뉴는 고른 맛·음료로, 옵션이 없는 메뉴는 이름으로 세요
     const cnt = new Map();
