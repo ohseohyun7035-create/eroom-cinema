@@ -169,3 +169,9 @@ ol.steps li{margin-bottom:4px}
 .paste-zone img{max-height:50px}
 .cd-grid{grid-template-columns:minmax(0,1.1fr) minmax(320px,1fr)}
 @media (max-width:1100px){.cd-grid{grid-template-columns:minmax(0,1fr)}}
+.sum-wrap{display:flex;flex-wrap:wrap;gap:10px}
+.sum-chip{display:flex;align-items:center;gap:14px;border:2px solid #f0d0d2;background:#fff6f6;border-radius:14px;padding:10px 16px;font-size:16px;font-weight:700}
+.sum-chip b{font-size:26px;color:#e3262f;font-weight:900}
+.od-no{display:inline-block;font-size:22px;font-weight:900;color:#e3262f;min-width:52px}
+.od-line{line-height:1.6}
+.od-opt{color:#e3262f;font-weight:800}

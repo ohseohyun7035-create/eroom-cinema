@@ -148,7 +148,7 @@
   /* ---------------- 메인 화면 ---------------- */
   const MENU = [
     ['dash', '📊', '대시보드'], ['movies', '🎬', '영화 관리'], ['shows', '🕒', '상영관 및 상영 시간'], ['seats', '💺', '좌석 관리'],
-    ['students', '🧒', '반·학생 관리'], ['cards', '💳', '멤버십 카드 관리'], ['snacks', '🍿', '스낵 관리'], ['history', '🧾', '예매 및 결제 내역'],
+    ['students', '🧒', '반·학생 관리'], ['cards', '💳', '멤버십 카드 관리'], ['snacks', '🍿', '스낵 관리'], ['orders', '🍿', '스낵 주문 현황'], ['history', '🧾', '예매 및 결제 내역'],
     ['receipts', '📄', '영수증 발급 내역'], ['drive', '☁️', '구글 드라이브 설정'], ['accounts', '👥', '계정 관리'],
   ];
 
@@ -1287,6 +1287,71 @@
 
   /* ---------- 8. 예매 및 결제 내역 ---------- */
   const H = { tab: 'movie', range: '7', student: '' };
+  // 스낵 주문 현황: 반·이름·주문번호·주문 내역과 메뉴별 개수
+  const OR = { date: '', cls: 'all' };
+  PAGES.orders = async (el) => {
+    if (!OR.date) OR.date = todayKST();
+    let q = sb.from('snack_orders').select('*').eq('status', 'paid').order('created_at').limit(1000);
+    if (OR.date !== 'all') q = q.gte('created_at', kstToISO(OR.date, '00:00')).lt('created_at', kstToISO(addDays(OR.date, 1), '00:00'));
+    const all = (await q).data || [];
+    const stu = (id) => D.students.find((x) => x.id === id) || {};
+    const clsOf = (o) => stu(o.student_id).class_id || '';
+    const clsRank = (cid) => { const i = D.classes.findIndex((c) => c.id === cid); return i < 0 ? 99 : i; };
+    const pnum = (o) => Number(String(o.pickup_no || '').replace(/^\D-?/, '')) || 0;
+    const rows = all.filter((o) => OR.cls === 'all' || clsOf(o) === OR.cls)
+      .sort((a, b) => clsRank(clsOf(a)) - clsRank(clsOf(b)) || a.created_at.slice(0, 10).localeCompare(b.created_at.slice(0, 10)) || pnum(a) - pnum(b));
+    // 메뉴별 개수: 옵션을 고른 메뉴는 고른 맛·음료로, 옵션이 없는 메뉴는 이름으로 세요
+    const cnt = new Map();
+    const add = (k, n) => cnt.set(k, (cnt.get(k) || 0) + n);
+    rows.forEach((o) => o.items.forEach((it) => {
+      const base = String(it.name).replace(/\s*\(.*\)\s*$/, '');
+      if (Array.isArray(it.opts) && it.opts.length) {
+        it.opts.forEach((v) => add(/오리지널|달콤|카라멜|버터|치즈|어니언/.test(v) ? `${v} 팝콘` : v, it.qty));
+      } else add(base, it.qty);
+    }));
+    const icon = (k) => (/팝콘/.test(k) ? '🍿' : /사과|복숭아|오렌지|포도|주스|에이드/.test(k) ? '🧃' : /콜라|사이다|음료|탄산/.test(k) ? '🥤' : '🍽️');
+    const sumHTML = [...cnt.entries()].sort((a, b) => (/팝콘/.test(b[0]) - /팝콘/.test(a[0])) || b[1] - a[1])
+      .map(([k, n]) => `<div class="sum-chip"><span>${icon(k)} ${esc(k)}</span><b>${n}</b></div>`).join('');
+    const detail = (it) => {
+      const base = String(it.name).replace(/\s*\(.*\)\s*$/, '');
+      const opt = Array.isArray(it.opts) && it.opts.length ? it.opts.join(' · ') : '';
+      return `<div class="od-line"><b>${esc(base)}</b>${opt ? ` <span class="od-opt">${esc(opt)}</span>` : ''} <span class="muted">× ${it.qty}</span></div>`;
+    };
+    const clsName = (cid) => (cid ? clsLabel(className(cid)) : '-');
+    el.innerHTML = head('🍿 스낵 주문 현황', '학생이 고른 스낵을 반별로 모아 보여 줘요. 새 주문이 들어오면 바로 바뀌어요.',
+      `<button class="btn ghost" data-a="print">🖨️ 인쇄</button>`) +
+      `<div class="card"><div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <input type="date" id="odDate" value="${OR.date === 'all' ? '' : OR.date}" style="width:auto">
+        <button class="btn ${OR.date === todayKST() ? 'gold' : 'ghost'} sm" data-d="today">오늘</button>
+        <button class="btn ${OR.date === 'all' ? 'gold' : 'ghost'} sm" data-d="all">전체 기간</button>
+        <span style="width:12px"></span>
+        ${[['all', '전체 반'], ...D.classes.map((c) => [c.id, clsLabel(c.name)])].map(([k, v]) => `<button class="btn ${OR.cls === k ? 'gold' : 'ghost'} sm" data-c="${k}">${esc(v)}</button>`).join('')}
+      </div>
+      <h2 style="margin:6px 0 10px">메뉴별 개수 <span class="small muted">(주문 ${rows.length}건)</span></h2>
+      <div class="sum-wrap">${sumHTML || '<span class="muted">주문이 없어요.</span>'}</div></div>
+      <div class="card"><div class="tw">${rows.length ? `<table class="t od-t"><tr><th>주문번호</th><th>반</th><th>이름</th><th>주문 내역</th><th>금액</th><th>결제 시각</th></tr>
+        ${rows.map((o) => `<tr><td><span class="od-no">${esc(o.pickup_no || '-')}</span></td><td>${esc(clsName(clsOf(o)))}</td><td><b>${esc(o.student_name)}</b></td>
+          <td>${o.items.map(detail).join('')}</td><td>${won(o.total)}원</td><td class="small">${fmtFull(o.created_at)}</td></tr>`).join('')}</table>` : '<div class="empty-s">주문이 없어요.</div>'}</div></div>`;
+    $('#odDate').onchange = (e) => { if (e.target.value) { OR.date = e.target.value; show(); } };
+    el.onclick = (e) => {
+      const d = e.target.closest('[data-d]'); if (d) { OR.date = d.dataset.d === 'all' ? 'all' : todayKST(); return show(); }
+      const c = e.target.closest('[data-c]'); if (c) { OR.cls = c.dataset.c; return show(); }
+      if (e.target.closest('[data-a="print"]')) {
+        const w = window.open('', '_blank'); if (!w) return toast('팝업이 막혀 있어요. 팝업을 허용해 주세요.', true);
+        const title = `스낵 주문 현황 · ${OR.date === 'all' ? '전체 기간' : OR.date}${OR.cls === 'all' ? '' : ' · ' + clsName(OR.cls)}`;
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
+          <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+          <style>@page{size:A4;margin:12mm} body{font-family:Pretendard,sans-serif;font-size:13px;color:#111} h1{font-size:20px;margin:0 0 10px}
+          .sum-wrap{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.sum-chip{border:1px solid #999;border-radius:8px;padding:4px 10px;display:flex;gap:10px}
+          table{width:100%;border-collapse:collapse} th,td{border:1px solid #999;padding:5px 7px;text-align:left;vertical-align:top} th{background:#eee}
+          .od-no{font-size:18px;font-weight:900} .od-opt{color:#c00;font-weight:700} .muted{color:#666} .small{font-size:11px}</style></head><body>
+          <h1>${esc(title)}</h1><div class="sum-wrap">${sumHTML}</div>${el.querySelector('.od-t') ? el.querySelector('.od-t').outerHTML : '<p>주문이 없어요.</p>'}</body></html>`);
+        w.document.close(); setTimeout(() => w.print(), 600);
+      }
+    };
+  };
+  refreshers.orders = () => { if (PAGE === 'orders') show(); };
+
   PAGES.history = async (el) => {
     const since = H.range === 'all' ? '2000-01-01T00:00:00Z' : kstToISO(addDays(todayKST(), -(Number(H.range) - 1)), '00:00');
     let rows;
